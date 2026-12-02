@@ -1,4 +1,4 @@
-name: Mon Evolution IMC v1.6.178 - Anny integre
+name: Mon Evolution IMC v1.6.179 - Anny integre
 on:
   workflow_dispatch:
   push:
@@ -1306,6 +1306,57 @@ jobs:
         run: |
           python3 -m py_compile android/anny-prototype/integrate_production.py
           python3 android/anny-prototype/integrate_production.py android/source-1.6.143
+      - name: Ajouter le soutien PayPal facultatif et incrementer la version
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('android/source-1.6.143/app')
+          p=root/'build.gradle'
+          s=p.read_text()
+          assert s.count('versionCode 194')==1 and s.count("versionName '1.6.178'")==1
+          p.write_text(s.replace('versionCode 194','versionCode 195').replace("versionName '1.6.178'","versionName '1.6.179'"))
+          p=root/'src/main/AndroidManifest.xml'
+          s=p.read_text().replace('android:versionCode="194"','android:versionCode="195"').replace('android:versionName="1.6.178"','android:versionName="1.6.179"')
+          p.write_text(s)
+          p=root/'src/main/assets/index.html'
+          s=p.read_text().replace('1.6.178','1.6.179')
+          anchor='dialog.append(aboutCard);'
+          assert s.count(anchor)==1
+          addition="""if(!aboutCard.querySelector('#developer-support')){
+          const support=document.createElement('div');support.id='developer-support';
+          support.style.cssText='margin-top:16px;padding-top:12px;border-top:1px solid #34506a';
+          const title=document.createElement('h3');title.textContent='☕ Offrir un café au développeur';support.append(title);
+          const note=document.createElement('p');note.className='notice';note.textContent='Soutenez le développement de cette application gratuite et sans publicité. Contribution facultative, paiement directement sur PayPal.';support.append(note);
+          for(const [label,amount] of [['☕ 2 €','2EUR'],['☕ 5 €','5EUR'],['❤️ 10 €','10EUR'],['Montant libre','']]){
+            const b=document.createElement('button');b.type='button';b.className='secondary';b.style.margin='4px';b.textContent=label;b.onclick=()=>window.AndroidBackup?.openDeveloperSupport(amount);support.append(b);
+          }
+          aboutCard.append(support);
+          }
+          """
+          s=s.replace(anchor,addition+anchor,1)
+          p.write_text(s)
+          p=root/'src/main/java/fr/monevolution/app/MainActivity.java'
+          s=p.read_text().replace('1.6.178','1.6.179')
+          anchor='@JavascriptInterface public void openOfficialUrl(String url) {'
+          assert s.count(anchor)==1
+          addition="""@JavascriptInterface public void openDeveloperSupport(String amount) {
+              if(amount==null || !(amount.equals("") || amount.equals("2EUR") || amount.equals("5EUR") || amount.equals("10EUR"))) return;
+              final String url="https://paypal.me/mariozeller"+(amount.isEmpty()?"":"/"+amount);
+              runOnUiThread(() -> {
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                  catch(android.content.ActivityNotFoundException ignored) {
+                      android.widget.Toast.makeText(MainActivity.this,"Aucun navigateur disponible",android.widget.Toast.LENGTH_SHORT).show();
+                  }
+              });
+          }
+          """
+          s=s.replace(anchor,addition+anchor,1)
+          p.write_text(s)
+          PY
+          grep -Fq 'versionCode 195' android/source-1.6.143/app/build.gradle
+          grep -Fq 'openDeveloperSupport(amount)' android/source-1.6.143/app/src/main/assets/index.html
+          grep -Fq 'https://paypal.me/mariozeller' android/source-1.6.143/app/src/main/java/fr/monevolution/app/MainActivity.java
       - name: Installer SDK Android
         run: |
           set -euo pipefail
@@ -1355,14 +1406,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
             --ks /tmp/mon-evolution.jks --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
-            --out downloads/Mon_Evolution_IMC_v1.6.178.apk /tmp/mon-evolution-aligned.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose downloads/Mon_Evolution_IMC_v1.6.178.apk
+            --out downloads/Mon_Evolution_IMC_v1.6.179.apk /tmp/mon-evolution-aligned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose downloads/Mon_Evolution_IMC_v1.6.179.apk
           rm -f /tmp/mon-evolution.jks
       - name: Conserver l APK signe de validation
         uses: actions/upload-artifact@v4
         with:
-          name: Mon_Evolution_IMC_v1.6.178
-          path: downloads/Mon_Evolution_IMC_v1.6.178.apk
+          name: Mon_Evolution_IMC_v1.6.179
+          path: downloads/Mon_Evolution_IMC_v1.6.179.apk
           retention-days: 7
           if-no-files-found: error
 
@@ -1372,11 +1423,11 @@ jobs:
         run: |
           set -euo pipefail
           # Stable direct-download alias: same signed APK bytes, same name for every release.
-          cp downloads/Mon_Evolution_IMC_v1.6.178.apk downloads/Mon_Evolution_IMC.apk
-          cmp downloads/Mon_Evolution_IMC_v1.6.178.apk downloads/Mon_Evolution_IMC.apk
-          if gh release view v1.6.178 >/dev/null 2>&1; then
-            gh release upload v1.6.178 downloads/Mon_Evolution_IMC_v1.6.178.apk downloads/Mon_Evolution_IMC.apk --clobber
-            gh release edit v1.6.178 --prerelease=false --latest
+          cp downloads/Mon_Evolution_IMC_v1.6.179.apk downloads/Mon_Evolution_IMC.apk
+          cmp downloads/Mon_Evolution_IMC_v1.6.179.apk downloads/Mon_Evolution_IMC.apk
+          if gh release view v1.6.179 >/dev/null 2>&1; then
+            gh release upload v1.6.179 downloads/Mon_Evolution_IMC_v1.6.179.apk downloads/Mon_Evolution_IMC.apk --clobber
+            gh release edit v1.6.179 --prerelease=false --latest
           else
-            gh release create v1.6.178 downloads/Mon_Evolution_IMC_v1.6.178.apk downloads/Mon_Evolution_IMC.apk --target "$GITHUB_SHA" --latest --title "Mon Évolution IMC 1.6.178 — Anny intégré" --notes "Ventre arrondi vers le bassin, finition de surface globale bornée, jauge Ventre retirée. Nouveau mode Manuel seul à afficher et activer les jauges de corpulence et de zones. Selon mon poids reste automatique, Mes mesures conserve les valeurs réelles, Réinitialiser conserve les données. Lissage très local des pointes de poitrine homme et femme, sans accentuation du volume. Indicateur de chargement animé dans la zone 3D. Lien APK permanent. Rendu à vérifier sur appareil."
+            gh release create v1.6.179 downloads/Mon_Evolution_IMC_v1.6.179.apk downloads/Mon_Evolution_IMC.apk --target "$GITHUB_SHA" --latest --title "Mon Évolution IMC 1.6.179 — Anny intégré" --notes "Ventre arrondi vers le bassin, finition de surface globale bornée, jauge Ventre retirée. Nouveau mode Manuel seul à afficher et activer les jauges de corpulence et de zones. Selon mon poids reste automatique, Mes mesures conserve les valeurs réelles, Réinitialiser conserve les données. Lissage très local des pointes de poitrine homme et femme, sans accentuation du volume. Indicateur de chargement animé dans la zone 3D. Lien APK permanent. Soutien PayPal facultatif dans À propos, montants 2, 5, 10 euros ou libres. Rendu à vérifier sur appareil."
           fi
