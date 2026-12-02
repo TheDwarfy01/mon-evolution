@@ -48,3 +48,11 @@ Les données personnelles sont stockées sur l'appareil et, si vous choisissez c
 
 ---
 © 2026 Mon Évolution IMC
+
+## Licence
+
+Le code original du projet est distribué sous la licence [GNU General Public License, version 3 uniquement (GPL-3.0-only)](LICENSE). Les composants tiers, notamment les modèles d’IA, ressources graphiques, logos, marques, bibliothèques et jeux de données, conservent leurs licences et conditions respectives. Voir [les notices et limites de redistribution](THIRD_PARTY.md).
+
+## ☕ Offrir un café au développeur
+
+L’application reste gratuite, sans fonctionnalité réservée aux donateurs. Un lien de contribution facultative sera proposé lorsque le moyen de paiement sera configuré. Le paiement sera traité exclusivement sur le site officiel du prestataire, sans identifiant ni clé de paiement dans le code.
