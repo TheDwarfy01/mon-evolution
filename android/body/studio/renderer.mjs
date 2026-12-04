@@ -426,6 +426,51 @@ function refreshBodyMeasurements(p){
  for(const [,group] of clothing)group.traverse(m=>{if(m.isSkinnedMesh)deformMesh(m,ratios,intensity,weightEstimated);});
 }
 
+// Relaxed standing pose: keep upper arms near the sides, not reaching forward.
+// Apply after the idle mixer, in figure-relative coordinates, so yaw does not
+// change the pose. Clothes share this skeleton and follow the same correction.
+let relaxedRigSource=null, relaxedRig=null;
+const poseStart=new THREE.Vector3(),poseEnd=new THREE.Vector3();
+const poseDirection=new THREE.Vector3(),poseTarget=new THREE.Vector3();
+const poseFigureQ=new THREE.Quaternion(),poseParentQ=new THREE.Quaternion();
+const poseWorldQ=new THREE.Quaternion(),poseDelta=new THREE.Quaternion();
+function aimRelaxedBone(bone,next,x,z){
+ if(!bone?.parent||!next)return;
+ bone.getWorldPosition(poseStart);next.getWorldPosition(poseEnd);
+ poseDirection.subVectors(poseEnd,poseStart);
+ if(poseDirection.lengthSq()<1e-10)return;
+ poseDirection.normalize();
+ poseTarget.set(x,-1,z).normalize().applyQuaternion(poseFigureQ);
+ poseDelta.setFromUnitVectors(poseDirection,poseTarget);
+ bone.getWorldQuaternion(poseWorldQ);
+ bone.parent.getWorldQuaternion(poseParentQ);
+ bone.quaternion.copy(poseParentQ.invert().multiply(poseDelta).multiply(poseWorldQ)).normalize();
+ bone.updateWorldMatrix(false,true);
+}
+function applyRelaxedArms(){
+ if(!figure||!studioBones.length)return;
+ if(relaxedRigSource!==studioBones){
+  relaxedRigSource=studioBones;
+  const byName=new Map(studioBones.map(b=>[b.name.toLowerCase(),b]));
+  relaxedRig=['l','r'].map(side=>({
+   upper:byName.get('upperarm_'+side),lower:byName.get('lowerarm_'+side),
+   hand:byName.get('hand_'+side)
+  })).filter(a=>a.upper&&a.lower&&a.hand);
+ }
+ if(!relaxedRig?.length)return;
+ figure.getWorldQuaternion(poseFigureQ);
+ const bmi=markerProfile?.weight/Math.pow(markerProfile?.height/100,2);
+ // A little extra lateral clearance for broader adult silhouettes.
+ const clearance=Number.isFinite(bmi)&&!markerProfile?.child?
+  Math.max(.13,Math.min(.29,.13+(bmi-25)*.008)):.13;
+ for(const {upper,lower,hand} of relaxedRig){
+  upper.getWorldPosition(poseStart);figure.worldToLocal(poseStart);
+  const side=poseStart.x<0?-1:1;
+  aimRelaxedBone(upper,lower,side*clearance,.015);
+  aimRelaxedBone(lower,hand,side*.075,.065);
+ }
+}
+
 function renderOnce(){
  if(!active||!renderer||!section.isConnected||section.hidden)return;
  const w=Math.max(5,canvas.clientWidth),h=Math.max(5,canvas.clientHeight);
@@ -436,6 +481,7 @@ function renderOnce(){
  camera.left=-half*ratio;camera.right=half*ratio;
  camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  figure.rotation.y=yaw;
+ applyRelaxedArms();
  renderer.render(scene,camera);
  studioMarkers?.update();
 }
