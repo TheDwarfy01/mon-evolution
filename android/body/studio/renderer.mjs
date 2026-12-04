@@ -4,6 +4,7 @@
  * The old v1 procedural painter is deliberately not loaded.
  */
 import * as THREE from 'three';
+import { EXERCISES, exerciseById, exercisePose, formatSeconds, makeRoutine } from './exercise-poses.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { profileCategory, allowedOutfitsFor } from './profile-rules.mjs';
 import { FACE_CHOICES,faceMorphsFor } from './face-presets.mjs';
@@ -93,6 +94,92 @@ let renderer=null,scene=null,camera=null,mixer=null,figure=null,body=null,lighti
 let active=false,busy=false,disposed=false,autoShowAfterInstall=false,currentKey='',oldStatus='',firstRun=true;
 let lastY=0,yaw=0,pointer=null,raf=0,profileId='',lastProfileCheck=0;
 let studioBounds=null,studioMarkers=null,markerProfile=null,studioBones=[];
+// The session is local and voluntary. Counts are manual, never inferred from motion.
+const exerciseState={id:'walk',phase:0,elapsed:0,manual:0,speed:1,playing:false,rest:0,resting:false,plan:[],step:0};
+let exerciseRig=null,exerciseRigSource=null,exerciseBase=null,exerciseProfile=null;
+const exercisePanel=document.createElement('details');
+exercisePanel.className='bm-exercise-panel';exercisePanel.hidden=true;
+exercisePanel.style.cssText='margin:10px 0;padding:10px;border:1px solid #47788b;border-radius:12px;background:#12354c;color:#e8fbff';
+const exerciseTitle=document.createElement('summary');exerciseTitle.textContent='Animation et exercices';exercisePanel.append(exerciseTitle);
+const exerciseControls=document.createElement('div');exerciseControls.className='bm-studio-controls';
+exercisePanel.append(exerciseControls);shapeControls.after(exercisePanel);
+function sportSelect(label,options){
+ const l=document.createElement('label');l.textContent=label;
+ const s=document.createElement('select');
+ for(const [id,name] of options){const o=document.createElement('option');o.value=id;o.textContent=name;s.append(o);}
+ l.append(s);exerciseControls.append(l);return s;
+}
+const movement=sportSelect('Démonstration',[['idle','Au repos'],...EXERCISES.map(e=>[e.id,e.label])]);movement.value='idle';
+const speed=sportSelect('Vitesse',[.25,.5,.75,1,1.5,2].map(n=>[n,'×'+n]));speed.value='1';
+const duration=sportSelect('Séance automatique',[[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes']]);
+const level=sportSelect('Niveau',[['beginner','Débutant'],['intermediate','Intermédiaire']]);
+const buttons=document.createElement('div');buttons.className='bm-shape-controls';exercisePanel.append(buttons);
+function sportButton(label,action){
+ const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action);buttons.append(b);return b;
+}
+const playSport=sportButton('Démarrer',()=>{
+ if(!active||movement.value==='idle')return;
+ if(exerciseState.resting){exerciseState.resting=false;exerciseState.rest=0;}
+ exerciseState.playing=!exerciseState.playing;updateSportUI();
+});
+sportButton('Réinitialiser',()=>{resetSport(false);updateSportUI();});
+sportButton('+1 répétition',()=>{exerciseState.manual++;updateSportUI();});
+sportButton('−1 répétition',()=>{exerciseState.manual=Math.max(0,exerciseState.manual-1);updateSportUI();});
+sportButton('Repos 30 s',()=>{exerciseState.playing=false;exerciseState.rest=30;exerciseState.resting=true;updateSportUI();});
+sportButton('Créer ma séance',()=>{
+ if(!active)return;
+ resetSport(false);
+ exerciseState.plan=makeRoutine(duration.value,level.value,Boolean(markerProfile?.child));
+ setSportMovement(exerciseState.plan[0].id);updateSportUI();
+});
+sportButton('Exercice suivant',()=>{if(exerciseState.plan.length)advanceRoutine();updateSportUI();});
+const sportStatus=document.createElement('p');sportStatus.className='bm-shape-warning';sportStatus.setAttribute('role','status');
+const sportTip=document.createElement('p');sportTip.className='bm-shape-warning';
+exercisePanel.append(sportStatus,sportTip);
+function setSportMovement(id){
+ exerciseState.id=id;movement.value=id;exerciseState.phase=0;exerciseState.elapsed=0;exerciseState.manual=0;
+ exerciseState.playing=false;exerciseState.rest=0;exerciseState.resting=false;exerciseBase=null;
+}
+function resetSport(idle=true){
+ exerciseState.plan=[];exerciseState.step=0;setSportMovement(idle?'idle':movement.value);
+}
+function advanceRoutine(){
+ const next=exerciseState.plan[exerciseState.step+1];
+ if(!next){resetSport(true);sportTip.textContent='Séance terminée.';return;}
+ const rest=exerciseState.plan[exerciseState.step]?.rest||0;
+ exerciseState.step++;setSportMovement(next.id);
+ exerciseState.rest=rest;exerciseState.resting=rest>0;
+}
+function updateSportUI(){
+ const ex=exerciseById(exerciseState.id),step=exerciseState.plan[exerciseState.step];
+ const msg='Temps : '+formatSeconds(exerciseState.elapsed)+' · Répétitions saisies : '+exerciseState.manual+
+  (exerciseState.resting?' · Repos : '+formatSeconds(Math.ceil(exerciseState.rest)):'')+
+  (step?' · Séance '+(exerciseState.step+1)+'/'+exerciseState.plan.length+' ('+formatSeconds(step.seconds)+')':'');
+ if(sportStatus.textContent!==msg)sportStatus.textContent=msg;
+ playSport.textContent=exerciseState.playing?'Pause':'Démarrer';
+ playSport.disabled=!active||!ex;
+ const tip=(ex?ex.tip+' ':'')+'Démonstration indicative non validée. Arrêter en cas de douleur. Compteur manuel, sans caméra.';
+ if(sportTip.textContent!==tip)sportTip.textContent=tip;
+}
+movement.addEventListener('change',()=>{resetSport(false);updateSportUI();});
+speed.addEventListener('change',()=>{exerciseState.speed=+speed.value;});
+exercisePanel.addEventListener('toggle',()=>{if(!exercisePanel.open){resetSport(true);updateSportUI();}});
+function tickSport(dt){
+ if(!exercisePanel.open||section.hidden||document.hidden){exerciseState.playing=false;return;}
+ if(exerciseState.resting){
+  exerciseState.rest=Math.max(0,exerciseState.rest-dt);
+  if(!exerciseState.rest)exerciseState.resting=false;
+ }else if(exerciseState.playing){
+  const ex=exerciseById(exerciseState.id);
+  if(ex){
+   exerciseState.elapsed+=dt;
+   exerciseState.phase=(exerciseState.phase+dt*exerciseState.speed/ex.seconds)%1;
+   const step=exerciseState.plan[exerciseState.step];
+   if(step&&exerciseState.elapsed>=step.seconds)advanceRoutine();
+  }
+ }
+ updateSportUI();
+}
 const basePositions=new WeakMap();
 const loaded=new Map(),pending=new Map(),clothing=new Map(),hairObjects=new Map();
 const autoTriedProfiles=new Set();
@@ -434,13 +521,13 @@ const poseStart=new THREE.Vector3(),poseEnd=new THREE.Vector3();
 const poseDirection=new THREE.Vector3(),poseTarget=new THREE.Vector3();
 const poseFigureQ=new THREE.Quaternion(),poseParentQ=new THREE.Quaternion();
 const poseWorldQ=new THREE.Quaternion(),poseDelta=new THREE.Quaternion();
-function aimRelaxedBone(bone,next,x,z){
+function aimRelaxedBone(bone,next,x,z,y=-1){
  if(!bone?.parent||!next)return;
  bone.getWorldPosition(poseStart);next.getWorldPosition(poseEnd);
  poseDirection.subVectors(poseEnd,poseStart);
  if(poseDirection.lengthSq()<1e-10)return;
  poseDirection.normalize();
- poseTarget.set(x,-1,z).normalize().applyQuaternion(poseFigureQ);
+ poseTarget.set(x,y,z).normalize().applyQuaternion(poseFigureQ);
  poseDelta.setFromUnitVectors(poseDirection,poseTarget);
  bone.getWorldQuaternion(poseWorldQ);
  bone.parent.getWorldQuaternion(poseParentQ);
@@ -471,6 +558,38 @@ function applyRelaxedArms(){
  }
 }
 
+function applySportPose(){
+ if(!figure||!studioBones.length)return;
+ if(exerciseRigSource!==studioBones){
+  exerciseRigSource=studioBones;
+  const bones=new Map(studioBones.map(b=>[b.name.toLowerCase(),b]));
+  exerciseRig=['l','r'].map(side=>Object.fromEntries(['upperarm','lowerarm','hand','thigh','calf','foot'].map(n=>[n,bones.get(n+'_'+side)])));
+  exerciseBase=null;
+ }
+ if(exerciseRig.some(r=>Object.values(r).some(b=>!b)))return;
+ if(!exerciseBase){
+  figure.position.y=0;figure.updateWorldMatrix(true,true);
+  exerciseBase={quats:studioBones.map(b=>b.quaternion.clone()),
+   floor:Math.min(...exerciseRig.map(r=>r.foot.getWorldPosition(new THREE.Vector3()).y))};
+ }
+ studioBones.forEach((b,i)=>b.quaternion.copy(exerciseBase.quats[i]));
+ figure.position.y=0;figure.updateWorldMatrix(true,true);
+ figure.getWorldQuaternion(poseFigureQ);
+ const bmi=markerProfile?.weight/Math.pow(markerProfile?.height/100,2);
+ const clearance=Number.isFinite(bmi)&&!markerProfile?.child?Math.max(.13,Math.min(.29,.13+(bmi-25)*.008)):.13;
+ const pose=exercisePose(exerciseState.id,exerciseState.phase,clearance);
+ for(const r of exerciseRig){
+  r.upperarm.getWorldPosition(poseStart);figure.worldToLocal(poseStart);
+  const p=pose[poseStart.x<0?'r':'l'];
+  const aim=(b,n,v)=>aimRelaxedBone(b,n,v[0],v[2],v[1]);
+  aim(r.upperarm,r.lowerarm,p.upper);aim(r.lowerarm,r.hand,p.lower);
+  aim(r.thigh,r.calf,p.thigh);aim(r.calf,r.foot,p.calf);
+ }
+ // Keep the lowest ankle at the reference height to avoid floating in squats.
+ const floor=Math.min(...exerciseRig.map(r=>r.foot.getWorldPosition(poseEnd).y));
+ figure.position.y=exerciseBase.floor-floor;
+ figure.updateWorldMatrix(true,true);
+}
 function renderOnce(){
  if(!active||!renderer||!section.isConnected||section.hidden)return;
  const w=Math.max(5,canvas.clientWidth),h=Math.max(5,canvas.clientHeight);
@@ -481,14 +600,17 @@ function renderOnce(){
  camera.left=-half*ratio;camera.right=half*ratio;
  camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  figure.rotation.y=yaw;
- applyRelaxedArms();
+ if(exercisePanel.open&&exerciseState.id!=='idle')applySportPose();
+ else{figure.position.y=0;exerciseBase=null;applyRelaxedArms();}
  renderer.render(scene,camera);
  studioMarkers?.update();
 }
 function frame(t){
  if(!active)return;
  try{
-  if(mixer&&lastY){mixer.update(Math.min(.05,(t-lastY)/1000));}
+  const dt=lastY?Math.min(.25,Math.max(0,(t-lastY)/1000)):0;
+  if(exercisePanel.open&&exerciseState.id!=='idle')tickSport(dt);
+  else if(mixer&&lastY)mixer.update(Math.min(.05,dt));
   lastY=t;
   if(t-lastProfileCheck>800){lastProfileCheck=t;refreshScene(false);}
   renderOnce();
@@ -500,6 +622,7 @@ function frame(t){
 }
 function configure(){
  const p=profileInfo();if(!p||!body)return;
+ if(exerciseProfile!==p.id){exerciseProfile=p.id;resetSport(true);exercisePanel.open=false;}
  syncOutfitControl(p);
  syncVisualMode(p);
  const opts=choices(p);
@@ -598,7 +721,7 @@ async function startPreview(){
   await ensureAccessories(p);
   configure();
   stage.classList.add('bm-makehuman-active');
-  active=true;currentKey='';btn.textContent='Masquer le mannequin 3D';
+  active=true;exercisePanel.hidden=false;updateSportUI();currentKey='';btn.textContent='Masquer le mannequin 3D';
   rememberVisibility(p.id,true);
   note.textContent='3D Studio • rendu indicatif, sans valeur médicale • pivoter avec le doigt';
   refreshScene(true);
@@ -615,7 +738,7 @@ function stopPreview(manual=false){
   const current=profileInfo();
   if(current)rememberVisibility(current.id,false);
  }
- active=false;if(raf)cancelAnimationFrame(raf);raf=0;lastY=0;
+ active=false;exercisePanel.hidden=true;exercisePanel.open=false;resetSport(true);if(raf)cancelAnimationFrame(raf);raf=0;lastY=0;
  studioMarkers?.update();
  stage.classList.remove('bm-makehuman-active');
  btn.textContent='Afficher le mannequin 3D';
