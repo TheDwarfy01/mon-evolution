@@ -95,7 +95,7 @@ let active=false,busy=false,disposed=false,autoShowAfterInstall=false,currentKey
 let lastY=0,yaw=0,pointer=null,raf=0,profileId='',lastProfileCheck=0;
 let studioBounds=null,studioMarkers=null,markerProfile=null,studioBones=[];
 // The session is local and voluntary. Counts are manual, never inferred from motion.
-const exerciseState={id:'walk',phase:0,elapsed:0,manual:0,speed:1,playing:false,rest:0,resting:false,plan:[],step:0};
+const exerciseState={id:'idle',phase:0,elapsed:0,manual:0,speed:1,playing:false,rest:0,resting:false,plan:[],step:0};
 let exerciseRig=null,exerciseRigSource=null,exerciseBase=null,exerciseProfile=null;
 const exercisePanel=document.createElement('details');
 exercisePanel.className='bm-exercise-panel';exercisePanel.hidden=true;
@@ -138,7 +138,8 @@ const sportTip=document.createElement('p');sportTip.className='bm-shape-warning'
 exercisePanel.append(sportStatus,sportTip);
 function setSportMovement(id){
  exerciseState.id=id;movement.value=id;exerciseState.phase=0;exerciseState.elapsed=0;exerciseState.manual=0;
- exerciseState.playing=false;exerciseState.rest=0;exerciseState.resting=false;exerciseBase=null;
+ exerciseState.playing=false;exerciseState.rest=0;exerciseState.resting=false;
+ if(id==='idle')restoreSportPose();
 }
 function resetSport(idle=true){
  exerciseState.plan=[];exerciseState.step=0;setSportMovement(idle?'idle':movement.value);
@@ -165,7 +166,7 @@ movement.addEventListener('change',()=>{resetSport(false);updateSportUI();});
 speed.addEventListener('change',()=>{exerciseState.speed=+speed.value;});
 exercisePanel.addEventListener('toggle',()=>{if(!exercisePanel.open){resetSport(true);updateSportUI();}});
 function tickSport(dt){
- if(!exercisePanel.open||section.hidden||document.hidden){exerciseState.playing=false;return;}
+ if(!exercisePanel.open||section.hidden||document.hidden){exerciseState.playing=false;updateSportUI();return;}
  if(exerciseState.resting){
   exerciseState.rest=Math.max(0,exerciseState.rest-dt);
   if(!exerciseState.rest)exerciseState.resting=false;
@@ -173,7 +174,7 @@ function tickSport(dt){
   const ex=exerciseById(exerciseState.id);
   if(ex){
    exerciseState.elapsed+=dt;
-   exerciseState.phase=(exerciseState.phase+dt*exerciseState.speed/ex.seconds)%1;
+   exerciseState.phase=(exerciseState.phase+Math.min(dt,.25)*exerciseState.speed/ex.seconds)%1;
    const step=exerciseState.plan[exerciseState.step];
    if(step&&exerciseState.elapsed>=step.seconds)advanceRoutine();
   }
@@ -558,6 +559,11 @@ function applyRelaxedArms(){
  }
 }
 
+function restoreSportPose(){
+ if(exerciseBase&&exerciseRigSource===studioBones)studioBones.forEach((b,i)=>{if(exerciseBase.quats[i])b.quaternion.copy(exerciseBase.quats[i]);});
+ if(figure){figure.position.y=0;figure.updateWorldMatrix(true,true);}
+ exerciseBase=null;
+}
 function applySportPose(){
  if(!figure||!studioBones.length)return;
  if(exerciseRigSource!==studioBones){
@@ -601,16 +607,16 @@ function renderOnce(){
  camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  figure.rotation.y=yaw;
  if(exercisePanel.open&&exerciseState.id!=='idle')applySportPose();
- else{figure.position.y=0;exerciseBase=null;applyRelaxedArms();}
+ else{if(exerciseBase)restoreSportPose();figure.position.y=0;applyRelaxedArms();}
  renderer.render(scene,camera);
  studioMarkers?.update();
 }
 function frame(t){
  if(!active)return;
  try{
-  const dt=lastY?Math.min(.25,Math.max(0,(t-lastY)/1000)):0;
-  if(exercisePanel.open&&exerciseState.id!=='idle')tickSport(dt);
-  else if(mixer&&lastY)mixer.update(Math.min(.05,dt));
+  const dt=lastY?Math.max(0,(t-lastY)/1000):0;
+  if(exercisePanel.open)tickSport(dt);
+  if((!exercisePanel.open||exerciseState.id==='idle')&&mixer&&lastY)mixer.update(Math.min(.05,dt));
   lastY=t;
   if(t-lastProfileCheck>800){lastProfileCheck=t;refreshScene(false);}
   renderOnce();
@@ -822,6 +828,7 @@ canvas.addEventListener('pointermove',e=>{
 });
 canvas.addEventListener('pointerup',()=>{pointer=null;});
 canvas.addEventListener('pointercancel',()=>{pointer=null;});
+document.addEventListener('visibilitychange',()=>{lastY=0;if(document.hidden){exerciseState.playing=false;updateSportUI();}});
 window.addEventListener('mon-evolution-appearance-changed',()=>refreshScene(true));
 window.addEventListener('mon-evolution-measurements-changed',event=>{
  const detail=event?.detail||{};
