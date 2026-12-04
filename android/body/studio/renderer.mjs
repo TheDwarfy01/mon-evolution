@@ -96,7 +96,7 @@ let lastY=0,yaw=0,pointer=null,raf=0,profileId='',lastProfileCheck=0;
 let studioBounds=null,studioMarkers=null,markerProfile=null,studioBones=[];
 // The session is local and voluntary. Counts are manual, never inferred from motion.
 const exerciseState={id:'idle',phase:0,elapsed:0,manual:0,speed:1,playing:false,rest:0,resting:false,plan:[],step:0};
-let exerciseRig=null,exerciseRigSource=null,exerciseBase=null,exerciseProfile=null;
+let exerciseRig=null,exerciseRigSource=null,exerciseBase=null,exerciseProfile=null,exerciseSpine=null;
 const exercisePanel=document.createElement('details');
 exercisePanel.className='bm-exercise-panel';exercisePanel.hidden=true;
 exercisePanel.style.cssText='margin:10px 0;padding:10px;border:1px solid #47788b;border-radius:12px;background:#12354c;color:#e8fbff';
@@ -109,7 +109,20 @@ function sportSelect(label,options){
  for(const [id,name] of options){const o=document.createElement('option');o.value=id;o.textContent=name;s.append(o);}
  l.append(s);exerciseControls.append(l);return s;
 }
-const movement=sportSelect('Démonstration',[['idle','Au repos'],...EXERCISES.map(e=>[e.id,e.label])]);movement.value='idle';
+const movement=sportSelect('Démonstration',[['idle','Au repos']]);movement.value='idle';
+function populateSportOptions(child){
+ const current=movement.value;
+ movement.replaceChildren(new Option('Au repos','idle'));
+ for(const [group,label] of [['cardio','Cardio'],['strength','Renforcement'],['mobility','Mobilité']]){
+  const list=EXERCISES.filter(e=>e.group===group&&(!child||['walk','stepTouch','openArms','reach','heelTap','armCircle','reverseCircle'].includes(e.id)));
+  if(!list.length)continue;
+  const opt=document.createElement('optgroup');opt.label=label;
+  for(const e of list)opt.append(new Option(e.label,e.id));
+  movement.append(opt);
+ }
+ movement.value=Array.from(movement.options).some(o=>o.value===current)?current:'idle';
+}
+populateSportOptions(false);
 const speed=sportSelect('Vitesse',[.25,.5,.75,1,1.5,2].map(n=>[n,'×'+n]));speed.value='1';
 const duration=sportSelect('Séance automatique',[[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes']]);
 const level=sportSelect('Niveau',[['beginner','Débutant'],['intermediate','Intermédiaire']]);
@@ -561,7 +574,7 @@ function applyRelaxedArms(){
 
 function restoreSportPose(){
  if(exerciseBase&&exerciseRigSource===studioBones)studioBones.forEach((b,i)=>{if(exerciseBase.quats[i])b.quaternion.copy(exerciseBase.quats[i]);});
- if(figure){figure.position.y=0;figure.updateWorldMatrix(true,true);}
+ if(figure){figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);}
  exerciseBase=null;
 }
 function applySportPose(){
@@ -569,31 +582,46 @@ function applySportPose(){
  if(exerciseRigSource!==studioBones){
   exerciseRigSource=studioBones;
   const bones=new Map(studioBones.map(b=>[b.name.toLowerCase(),b]));
-  exerciseRig=['l','r'].map(side=>Object.fromEntries(['upperarm','lowerarm','hand','thigh','calf','foot'].map(n=>[n,bones.get(n+'_'+side)])));
+  exerciseRig=['l','r'].map(side=>({...Object.fromEntries(['upperarm','lowerarm','hand','thigh','calf','foot'].map(n=>[n,bones.get(n+'_'+side)])),side,toe:bones.get('ball_'+side)||bones.get('toe_'+side)}));
+  exerciseSpine={lower:bones.get('spine_01'),upper:bones.get('spine_02'),head:bones.get('head'),pelvis:bones.get('pelvis')};
   exerciseBase=null;
  }
- if(exerciseRig.some(r=>Object.values(r).some(b=>!b)))return;
+ if(exerciseRig.some(r=>['upperarm','lowerarm','hand','thigh','calf','foot'].some(k=>!r[k])))return;
  if(!exerciseBase){
-  figure.position.y=0;figure.updateWorldMatrix(true,true);
+  figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
   exerciseBase={quats:studioBones.map(b=>b.quaternion.clone()),
-   floor:Math.min(...exerciseRig.map(r=>r.foot.getWorldPosition(new THREE.Vector3()).y))};
+   floor:Math.min(...exerciseRig.map(r=>(r.toe||r.foot).getWorldPosition(new THREE.Vector3()).y))};
  }
  studioBones.forEach((b,i)=>b.quaternion.copy(exerciseBase.quats[i]));
- figure.position.y=0;figure.updateWorldMatrix(true,true);
+ figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
  figure.getWorldQuaternion(poseFigureQ);
  const bmi=markerProfile?.weight/Math.pow(markerProfile?.height/100,2);
  const clearance=Number.isFinite(bmi)&&!markerProfile?.child?Math.max(.13,Math.min(.29,.13+(bmi-25)*.008)):.13;
  const pose=exercisePose(exerciseState.id,exerciseState.phase,clearance);
+ const neutralQ=poseFigureQ.clone();
+ // The figure may lie down; YXZ keeps the user-controlled yaw independent of pitch.
+ figure.rotation.set(pose.body.pitch,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
+ figure.getWorldQuaternion(poseFigureQ);
+ if(pose.body.bend&&exerciseSpine?.lower&&exerciseSpine?.upper){
+  aimRelaxedBone(exerciseSpine.lower,exerciseSpine.upper,0,Math.sin(pose.body.bend),Math.cos(pose.body.bend));
+ }
  for(const r of exerciseRig){
   r.upperarm.getWorldPosition(poseStart);figure.worldToLocal(poseStart);
   const p=pose[poseStart.x<0?'r':'l'];
   const aim=(b,n,v)=>aimRelaxedBone(b,n,v[0],v[2],v[1]);
   aim(r.upperarm,r.lowerarm,p.upper);aim(r.lowerarm,r.hand,p.lower);
   aim(r.thigh,r.calf,p.thigh);aim(r.calf,r.foot,p.calf);
+  if(r.toe){
+   if(!pose.body.floor){poseFigureQ.copy(neutralQ);aim(r.foot,r.toe,p.foot);figure.getWorldQuaternion(poseFigureQ);}
+   else if(pose.body.supine){poseFigureQ.copy(neutralQ);aim(r.foot,r.toe,[0,0,1]);figure.getWorldQuaternion(poseFigureQ);}
+  }
  }
- // Keep the lowest ankle at the reference height to avoid floating in squats.
- const floor=Math.min(...exerciseRig.map(r=>r.foot.getWorldPosition(poseEnd).y));
- figure.position.y=exerciseBase.floor-floor;
+ // Ground approximate anatomical contact points; meshes still require device verification.
+ const contacts=exerciseRig.flatMap(r=>[r.foot,r.toe].filter(Boolean));
+ if(pose.body.floor&&!pose.body.supine)for(const r of exerciseRig)contacts.push(r.hand,r.lowerarm);
+ if(pose.body.supine){if(exerciseSpine?.head)contacts.push(exerciseSpine.head);if(exerciseSpine?.pelvis)contacts.push(exerciseSpine.pelvis);}
+ const floor=Math.min(...contacts.map(b=>b.getWorldPosition(poseEnd).y));
+ figure.position.y=exerciseBase.floor-floor+pose.body.raise+(pose.body.floor&&pose.body.supine?.08:0);
  figure.updateWorldMatrix(true,true);
 }
 function renderOnce(){
@@ -607,7 +635,7 @@ function renderOnce(){
  camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  figure.rotation.y=yaw;
  if(exercisePanel.open&&exerciseState.id!=='idle')applySportPose();
- else{if(exerciseBase)restoreSportPose();figure.position.y=0;applyRelaxedArms();}
+ else{if(exerciseBase)restoreSportPose();figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');applyRelaxedArms();}
  renderer.render(scene,camera);
  studioMarkers?.update();
 }
@@ -628,7 +656,7 @@ function frame(t){
 }
 function configure(){
  const p=profileInfo();if(!p||!body)return;
- if(exerciseProfile!==p.id){exerciseProfile=p.id;resetSport(true);exercisePanel.open=false;}
+ if(exerciseProfile!==p.id){exerciseProfile=p.id;resetSport(true);populateSportOptions(p.child);exercisePanel.open=false;}
  syncOutfitControl(p);
  syncVisualMode(p);
  const opts=choices(p);
