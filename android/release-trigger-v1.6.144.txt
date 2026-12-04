@@ -1,0 +1,2 @@
+Mon Evolution IMC 1.6.144 / versionCode 160
+Signed release: guided profile sharing, offline 3D exercise module, pose updates.
