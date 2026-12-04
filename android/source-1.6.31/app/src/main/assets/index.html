@@ -2482,16 +2482,31 @@ function healthReferenceGraph(target,p){
   btnRow.append(copy,send);
   if(oldRow && oldRow!==btnRow && !oldRow.children.length)oldRow.remove();
   const oldCopy=copy.onclick,oldSend=send.onclick;
+  const revealShareControl=(controlId)=>{
+   advanced.open=true;
+   const control=$(controlId);
+   if(control){control.scrollIntoView({block:'center',behavior:'smooth'});control.focus({preventScroll:true});}
+  };
   const validInvitation=()=>{
-   const id=profile()?.id;
-   if(!id||window.AndroidBackup?.sharedStatus?.(id)!=='1'){
-    message('Crée d’abord ton partage dans Paramètres avancés.');return false;
+   const p=profile(),id=p?.id;
+   if(!id){message('Sélectionne un profil personnel.');return false;}
+   if(!window.AndroidBackup?.sharedStatus){
+    message('Partage disponible dans l’application Android.');return false;
    }
-   if(!window.AndroidBackup?.getInvitationLink?.(id)){
-    message('Enregistre d’abord le lien Drive dans Paramètres avancés.');return false;
+   if(AndroidBackup.sharedStatus(id)!=='1'){
+    advanced.open=true;
+    showShareDialog('Configurer le partage',
+     'Aucun fichier Drive n’est relié à ce profil. Pour créer un partage chiffré en lecture seule, continue. Si un fichier existe déjà, annule et utilise « Relier un fichier partagé existant ». Les autorisations Drive doivent être accordées uniquement aux destinataires choisis.',
+     'Créer le partage',()=>{if(profile()?.id!==id)return;revealShareControl('create-share');$('create-share').click()});
+    return false;
    }
-   if(!window.AndroidBackup?.hasSharePassword?.(id)){
-    message('Le mot de passe chiffré de ce partage est introuvable. Vérifie les paramètres.');return false;
+   if(!AndroidBackup.getInvitationLink?.(id)){
+    revealShareControl('share-link-input');
+    message('Enregistre le lien du fichier Drive de ce profil pour envoyer son invitation.');return false;
+   }
+   if(!AndroidBackup.hasSharePassword?.(id)){
+    revealShareControl('share-relink');
+    showShareDialog('Mot de passe indisponible','Le mot de passe chiffré de ce partage est introuvable. Vérifie le fichier relié et le mot de passe avant de partager. Aucun accès n’a été modifié.');return false;
    }
    return true;
   };
@@ -2540,7 +2555,13 @@ function healthReferenceGraph(target,p){
   const hasPassword=linked&&!!window.AndroidBackup?.hasSharePassword?.(p.id);
   const check=window.MonEvolutionQuality?.invitationState(linked,link,hasPassword)||'setup';
   if(sendPassword)sendPassword.style.display=linked?'block':'none';
-  needSetup.textContent=check==='setup'?'Aucun partage configuré : ouvre les paramètres avancés pour le créer.':
+  if(copy&&send){
+    copy.disabled=send.disabled=!p.id;
+    send.textContent=!linked?'↗ Configurer le partage':!hasLink?'↗ Configurer le lien':'↗ Partager';
+    send.title=send.textContent;
+    send.setAttribute('aria-label',send.textContent);
+   }
+   needSetup.textContent=check==='setup'?'Aucun partage configuré : utilise le bouton pour créer ou relier un fichier Drive.':
     check==='link'?'Lien non configuré : ouvre les paramètres avancés pour enregistrer le lien Drive.':
     check==='password'?'⚠ Mot de passe introuvable : vérifie ton partage avant l’envoi.':
     '✓ Invitation prête. Vérifie les autorisations Lecteur dans Google Drive pour le destinataire : elles ne sont pas accordées automatiquement.';
