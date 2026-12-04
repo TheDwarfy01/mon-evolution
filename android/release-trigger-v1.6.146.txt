@@ -1,1 +1,2 @@
 Build signed Mon Évolution IMC 1.6.146 (versionCode 162): AMOLED black, white, blue and automatic appearance; retain 50 exercise demonstrations.
+Retry: fix both release checks to expect versionCode 162 instead of 159.
