@@ -1,0 +1,23 @@
+name: Vérifier le module sportif 3D
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/body/studio/exercise-poses.mjs'
+      - 'android/body/studio/exercise-poses.test.mjs'
+      - 'android/body/studio/renderer.mjs'
+      - '.github/workflows/test-studio-exercises.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check android/body/studio/renderer.mjs
+      - run: node --test android/body/studio/exercise-poses.test.mjs
+      - run: npm install --prefix android/body/studio --no-audit --no-fund
+      - run: android/body/studio/node_modules/.bin/esbuild android/body/studio/renderer.mjs --bundle --format=iife --target=chrome112 --outfile=/tmp/studio.js
