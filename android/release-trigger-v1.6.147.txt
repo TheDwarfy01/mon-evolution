@@ -1,0 +1,1 @@
+Build signed Mon Évolution IMC 1.6.147 (versionCode 163). Fix stale update badge with checks at startup, on resume, every five minutes and manually. Preserve themes and exercise catalog.
