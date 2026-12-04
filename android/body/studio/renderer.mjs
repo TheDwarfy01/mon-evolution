@@ -630,7 +630,9 @@ function renderOnce(){
  if(canvas.width!==Math.floor(w*renderer.getPixelRatio())||
     canvas.height!==Math.floor(h*renderer.getPixelRatio()))
      renderer.setSize(w,h,false);
- const ratio=w/h,half=1.2;
+ const ratio=w/h;
+ const floorMode=exercisePanel.open&&exerciseState.id!=='idle'&&exercisePose(exerciseState.id,exerciseState.phase).body.floor;
+ const half=floorMode?Math.max(1.2,1.08/Math.max(.15,ratio)):1.2;
  camera.left=-half*ratio;camera.right=half*ratio;
  camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  figure.rotation.y=yaw;
