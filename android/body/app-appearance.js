@@ -57,8 +57,8 @@ function processStyle(style){
   else if(/^(border|outline|stroke)/.test(prop)&&!/width|radius|style|offset|dash/.test(prop))role='line';
   else if(/^(background|box-shadow)/.test(prop))role='surface';
   else continue;
-  const value=style.getPropertyValue(prop),mapped=transform(value,role);
-  if(value!==mapped)try{style.setProperty(prop,mapped,style.getPropertyPriority(prop));}catch{}
+  const value=style.getPropertyValue(prop),normalized=role==='text'&&/^white$/i.test(value.trim())?'#ffffff':value,mapped=transform(normalized,role);
+  if(normalized!==mapped)try{style.setProperty(prop,mapped,style.getPropertyPriority(prop));}catch{}
  }
 }
 function walkRules(rules){
