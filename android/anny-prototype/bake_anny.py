@@ -32,6 +32,47 @@ regions = [
 ]
 assert all(k in model.local_change_labels for region in regions for k in region)
 names = [f"region_{i}_{sign}" for i in range(9) for sign in ("plus","minus")] + ["weight_plus","weight_minus"]
+def rotation_between(source,target):
+    a=source/np.linalg.norm(source)
+    b=target/np.linalg.norm(target)
+    v=np.cross(a,b)
+    c=float(np.dot(a,b))
+    # Arms start in an A-pose; the downward target is not antiparallel.
+    assert c>-.999, 'Unsupported antiparallel arm direction'
+    k=np.array([[0.,-v[2],v[1]],[v[2],0.,-v[0]],[-v[1],v[0],0.]])
+    return np.eye(3)+k+(k@k)/(1.+c)
+
+def pose_matrix(rotation):
+    matrix=np.eye(4,dtype=np.float32)
+    matrix[:3,:3]=rotation
+    return torch.from_numpy(matrix)[None]
+
+def relaxed_arm_pose(bones,clearance):
+    # local-ref rotations are in rest-world axes. Aim both arm segments
+    # downward in Z-up coordinates, not only in the frontal plane.
+    names=list(model.bone_labels)
+    joints=bones[:,:3,3].detach().cpu().numpy()
+    shoulder_center=np.mean([joints[names.index("upperarm01."+s),0] for s in ("L","R")])
+    result={}
+    checks=[]
+    for s in ("L","R"):
+        upper=names.index("upperarm01."+s)
+        lower=names.index("lowerarm01."+s)
+        wrist=next((names.index(k+"."+s) for k in ("wrist","hand","hand01","wrist01","lowerarm02") if k+"."+s in names),None)
+        assert wrist is not None, 'Wrist/forearm joint not found'
+        side=1. if joints[upper,0]>shoulder_center else -1.
+        u=joints[lower]-joints[upper]
+        f=joints[wrist]-joints[lower]
+        assert np.linalg.norm(u)>.03 and np.linalg.norm(f)>.025
+        upper_target=np.array([side*clearance,-.025,-1.])
+        lower_target=np.array([side*max(.055,clearance-.15),-.045,-1.])
+        ru=rotation_between(u,upper_target)
+        rf=rotation_between(f,ru.T@lower_target)
+        result[names[upper]]=pose_matrix(ru)
+        result[names[lower]]=pose_matrix(rf)
+        checks.append((upper,lower,wrist))
+    return result,checks
+
 def sample(gender,weight=.5,changes=None,arm_angle=0.):
     ph = {k:torch.tensor([.5]) for k in model.phenotype_labels}
     ph.update(gender=torch.tensor([gender]),age=torch.tensor([.67]),weight=torch.tensor([weight]),muscle=torch.tensor([.35]))
@@ -39,22 +80,21 @@ def sample(gender,weight=.5,changes=None,arm_angle=0.):
     with torch.no_grad():
         out=model(phenotype_kwargs=ph,local_changes_kwargs=kw)
         if arm_angle:
-            # Rotate the actual upper arm joints in the native local-ref axes.
-            # Anny is Z-up, so the front axis is Y. Infer sign from joint position.
-            pose={}
-            bones=out["bone_poses"][0]
-            left=model.bone_labels.index("upperarm01.L")
-            right=model.bone_labels.index("upperarm01.R")
-            center=(float(bones[left,0,3])+float(bones[right,0,3]))*.5
-            for i in (left,right):
-                side=1. if float(bones[i,0,3])>center else -1.
-                a=math.radians(arm_angle)*side
-                c,s=math.cos(a),math.sin(a)
-                pose[model.bone_labels[i]]=torch.tensor([[[c,0.,s,0.],[0.,1.,0.,0.],[-s,0.,c,0.],[0.,0.,0.,1.]]],dtype=torch.float32)
+            # Keep more lateral clearance for heavy bodies while removing
+            # forward extension in every endpoint. Small variations prevent clipping.
+            clearance=.43 if weight>=.95 else (.19 if weight<=.05 else .25)
+            if changes and any('arm-fat' in k and v>0 for k,v in changes.items()):
+                clearance=max(clearance,.32)
+            pose,checks=relaxed_arm_pose(out["bone_poses"][0],clearance)
             posed=model(phenotype_kwargs=ph,local_changes_kwargs=kw,pose_parameters=pose,pose_parameterization="local-ref")
             before=out["vertices"][0]
             after=posed["vertices"][0]
-            # Fail rather than bake a pose that accidentally widens the arms.
+            actual=posed["bone_poses"][0,:3,3].detach().cpu().numpy()
+            for upper,lower,wrist in checks:
+                for a,b in ((upper,lower),(lower,wrist)):
+                    d=actual[b]-actual[a];d=d/np.linalg.norm(d)
+                    # Reject forward-reaching or upward arms in generated assets.
+                    assert d[2]<-.78 and abs(d[1])<.20, f'Arm not relaxed: {d}'
             assert float(torch.max(after[:,0])-torch.min(after[:,0])) < float(torch.max(before[:,0])-torch.min(before[:,0])), 'Arm pose did not narrow silhouette'
             out=posed
     v=out["vertices"][0].detach().cpu().numpy().astype(np.float32)

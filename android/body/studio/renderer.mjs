@@ -154,12 +154,12 @@ const canvas=document.createElement('canvas');canvas.className='bm-makehuman-can
 canvas.setAttribute('aria-label','Mannequin 3D MakeHuman habillé');canvas.setAttribute('role','img');
 stage.append(canvas);
 const loadingStyle=document.createElement('style');
-loadingStyle.textContent='#bm-model.bm-3d-loading{position:relative!important;min-height:220px}#bm-model>.bm-3d-loading-overlay{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(12,32,46,.70);border-radius:12px;padding:12px}#bm-model>.bm-3d-loading-overlay[hidden]{display:none!important}.bm-3d-loading-card{display:grid;justify-items:center;gap:10px;text-align:center;padding:20px 16px;background:#12354c;color:#effffb;border:1px solid #47788b;border-radius:14px;box-shadow:0 4px 16px #0004;max-width:95%}.bm-3d-loading-card small{color:#c7e9ef}.bm-3d-spinner{width:36px;height:36px;border:4px solid #47788b;border-top-color:#75e8d0;border-radius:50%;animation:bm-3d-spin .85s linear infinite}@keyframes bm-3d-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.bm-3d-spinner{animation:none}}';
+loadingStyle.textContent='#bm-model.bm-3d-loading{position:relative!important;min-height:220px}#bm-model>.bm-3d-loading-overlay{position:absolute;inset:0;z-index:30;display:grid;justify-items:center;align-content:start;background:rgba(12,32,46,.70);border-radius:12px;padding:64px 12px 12px;box-sizing:border-box}#bm-model>.bm-3d-loading-overlay[hidden]{display:none!important}.bm-3d-loading-card{display:grid;justify-items:center;gap:10px;text-align:center;padding:20px 16px;background:#12354c;color:#effffb;border:1px solid #47788b;border-radius:14px;box-shadow:0 4px 16px #0004;max-width:95%}.bm-3d-loading-card small{color:#c7e9ef}.bm-3d-spinner{width:36px;height:36px;border:4px solid #47788b;border-top-color:#75e8d0;border-radius:50%;animation:bm-3d-spin .85s linear infinite}@keyframes bm-3d-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.bm-3d-spinner{animation:none}}';
 document.head.append(loadingStyle);
 const loadingOverlay=document.createElement('div');loadingOverlay.className='bm-3d-loading-overlay';loadingOverlay.hidden=true;loadingOverlay.setAttribute('role','status');loadingOverlay.setAttribute('aria-live','polite');
 const loadingCard=document.createElement('div');loadingCard.className='bm-3d-loading-card';
 const spinner=document.createElement('div');spinner.className='bm-3d-spinner';spinner.setAttribute('aria-hidden','true');
-const loadingTitle=document.createElement('strong');loadingTitle.textContent='Chargement en cours…';
+const loadingTitle=document.createElement('strong');loadingTitle.textContent='Chargement du graphique en cours…';
 const loadingDetail=document.createElement('small');loadingDetail.textContent='Préparation de votre mannequin 3D';
 loadingCard.append(spinner,loadingTitle,loadingDetail);loadingOverlay.append(loadingCard);stage.append(loadingOverlay);
 function setLoading(on){loadingOverlay.hidden=!on;stage.classList.toggle('bm-3d-loading',on);stage.setAttribute('aria-busy',String(on));}
@@ -720,6 +720,8 @@ async function startPreview(){
   note.textContent=(adult?'Anny intégré hors ligne':'3D Studio')+' • rendu indicatif • pivoter avec le doigt';
   refreshScene(true);
   renderOnce();
+  // Keep the loading overlay until a complete clothed frame has been painted.
+  await new Promise(done=>requestAnimationFrame(done));
   raf=requestAnimationFrame(frame);
  }catch(e){
   console.error('MakeHuman Studio:',e);
