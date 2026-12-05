@@ -252,6 +252,12 @@ jobs:
                   assert 'f.arms.some' in replacement
                   replacement=replacement.replace('recolor(pixels,state)','tintMaskedPart(ctx,masks[kind]')
                   replacement=replacement.replace('f.arms.some','maskSources()')
+                  # The 1.6.181 layout deliberately removes redundant shortcuts and
+                  # replaces the old palette header with two accessible stage controls.
+                  old_layout_tokens='"bm-measure-lines","bm-silhouette-shortcuts","bm-ref-side","bm-palette-header"'
+                  new_layout_tokens='"bm-measure-lines","bm-ref-side","bm-colors-toggle","bm-labels-toggle","bm-mannequin-labels-hidden-v2","stage.append(palette,colorToggle,labelsToggle)","history.append(form)"'
+                  assert replacement.count(old_layout_tokens)==1
+                  replacement=replacement.replace(old_layout_tokens,new_layout_tokens)
                   current.write_text(replacement,encoding='utf-8')
           PY
       - name: Ajouter le bilan hebdomadaire A4 paysage à deux pages
