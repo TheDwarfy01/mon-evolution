@@ -47,11 +47,19 @@ def pose_matrix(rotation):
     matrix[:3,:3]=rotation
     return torch.from_numpy(matrix)[None]
 
+def joint_positions(bones):
+    # One sample contains [joint, row, column] homogeneous matrices.
+    # Preserve the joint axis when extracting the translation column.
+    assert bones.ndim==3 and tuple(bones.shape)==(len(model.bone_labels),4,4), tuple(bones.shape)
+    joints=bones[:, :3, 3].detach().cpu().numpy()
+    assert joints.shape==(len(model.bone_labels),3) and np.isfinite(joints).all()
+    return joints
+
 def relaxed_arm_pose(bones,clearance):
     # local-ref rotations are in rest-world axes. Aim both arm segments
     # downward in Z-up coordinates, not only in the frontal plane.
     names=list(model.bone_labels)
-    joints=bones[:,:3,3].detach().cpu().numpy()
+    joints=joint_positions(bones)
     shoulder_center=np.mean([joints[names.index("upperarm01."+s),0] for s in ("L","R")])
     result={}
     checks=[]
@@ -89,10 +97,13 @@ def sample(gender,weight=.5,changes=None,arm_angle=0.):
             posed=model(phenotype_kwargs=ph,local_changes_kwargs=kw,pose_parameters=pose,pose_parameterization="local-ref")
             before=out["vertices"][0]
             after=posed["vertices"][0]
-            actual=posed["bone_poses"][0,:3,3].detach().cpu().numpy()
+            actual=joint_positions(posed["bone_poses"][0])
             for upper,lower,wrist in checks:
                 for a,b in ((upper,lower),(lower,wrist)):
-                    d=actual[b]-actual[a];d=d/np.linalg.norm(d)
+                    d=actual[b]-actual[a]
+                    length=np.linalg.norm(d)
+                    assert length>1e-6, 'Degenerate arm segment'
+                    d=d/length
                     # Reject forward-reaching or upward arms in generated assets.
                     assert d[2]<-.78 and abs(d[1])<.20, f'Arm not relaxed: {d}'
             assert float(torch.max(after[:,0])-torch.min(after[:,0])) < float(torch.max(before[:,0])-torch.min(before[:,0])), 'Arm pose did not narrow silhouette'
