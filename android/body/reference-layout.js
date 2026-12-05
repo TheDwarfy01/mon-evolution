@@ -36,9 +36,6 @@
   '#body-measurements .bm-point[data-side="right"]{right:1%}',
   '#body-measurements .bm-point[data-metric="neck"],#body-measurements .bm-point[data-metric="forearm"]{display:none!important}',
   '#body-measurements .bm-point[data-active="true"]{border-color:var(--bm-teal);background:#1b6669}',
-  '#body-measurements .bm-silhouette-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}',
-  '#body-measurements .bm-silhouette-shortcuts button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;min-height:52px;padding:6px 3px;border:1px solid #315f77;border-radius:9px;color:#cef4f5;background:#1a3d50;font-size:11px}',
-  '#body-measurements .bm-silhouette-shortcuts button .bm-shortcut-icon{font-size:21px;line-height:1.2;color:var(--bm-teal)}',
   '#body-measurements .bm-palette-header{display:block;width:100%;text-align:left;color:#abeee3;background:#19394d;border:1px solid #335f76;border-radius:9px;padding:10px;margin:6px 0 4px;font-size:12px}',
   '#body-measurements #bm-colors[hidden]{display:none!important}',
   '#body-measurements #bm-colors{margin:7px 0 4px;padding:8px;border-radius:10px;background:#0c283d;border:1px solid #355c72;gap:7px}',
@@ -65,7 +62,21 @@
   '#body-measurements .bm-form-grid label{font-size:11px}',
   '#body-measurements .bm-form-grid input,#body-measurements .bm-date{padding:7px 7px;font-size:13px;border-radius:8px}',
   '#body-measurements .bm-save{min-height:37px;padding:9px;margin-top:11px;border-radius:8px;font-size:12px}',
-  '#body-measurements .bm-history{max-height:140px}',
+  '#body-measurements .bm-history{max-height:280px}',
+  '#body-measurements #bm-history-add{background:#176e70;color:#f0fffc;border-color:#76dfcc;font-weight:700;min-height:44px}',
+  '#body-measurements .bm-history-row>div:first-child{min-width:0;flex:1;overflow-wrap:anywhere}',
+  '#body-measurements .bm-history-row>div:last-child{flex:0 0 auto}',
+  '#body-measurements .bm-history-row button{min-width:42px;min-height:44px;display:grid;place-items:center}',
+  '#body-measurements .bm-key{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 0 12px}',
+  '#body-measurements .bm-key label{position:relative;display:flex;justify-content:center;align-items:center;gap:5px;border:1px solid #47788b;border-radius:10px;padding:7px 4px;min-height:36px;min-width:0;box-sizing:border-box;color:#e8fbff;background:#0d3043;white-space:nowrap}',
+  '#body-measurements .bm-key label[data-selected="true"]{border-color:var(--metric-color);background:#194650;font-weight:700}',
+  '#body-measurements .bm-key input{position:absolute;opacity:0;width:1px;height:1px}',
+  '#body-measurements .bm-key label:focus-within{outline:2px solid #a3fbe0;outline-offset:1px}',
+  '#body-measurements .bm-key .bm-metric-dot{width:9px;height:9px;flex:none;border-radius:50%;background:var(--metric-color)}',
+  '#body-measurements .bm-key label[data-selected="true"] .bm-metric-dot{width:12px;height:14px;border-radius:0;background:none;color:var(--metric-color);font-size:15px;font-weight:800}',
+  '#body-measurements #bm-graph{border:1px solid #285a72;border-radius:12px;background:#0a2b3c;box-sizing:border-box}',
+  '#body-measurements #bm-model .bm-labels-toggle{display:grid;place-items:center;min-height:44px;min-width:44px}',
+  '#body-measurements #bm-model .bm-labels-toggle[aria-pressed="true"]{border-color:#91efdc}',
   '#body-measurements .bm-history-row{font-size:11px;padding:6px 0}',
   '#body-measurements .bm-progress{min-height:140px}',
   '#body-measurements .bm-key{gap:5px 8px}',
@@ -167,26 +178,7 @@
  sexObserver.observe(toggles,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});
  connectors();
 
- // Three shortcuts below the mannequin. Photo stays available inside
- // the measurements form, where its original click listener remains intact.
- const nav=document.createElement('div');nav.className='bm-silhouette-shortcuts';
- function jump(label,symbol,target){
-  const b=document.createElement('button');b.type='button';
-  const ico=document.createElement('span');ico.className='bm-shortcut-icon';ico.textContent=symbol;
-  b.append(ico,document.createTextNode(label));
-  b.onclick=()=>document.getElementById(target)?.scrollIntoView({behavior:'smooth',block:'center'});
-  nav.append(b);
- }
- jump('Historique','▤','bm-history');
- jump('Évolution','▥','bm-graph');
- const customize=document.createElement('button');
- customize.type='button';
- customize.setAttribute('aria-controls','bm-colors');
- customize.setAttribute('aria-expanded','false');
- const paletteIcon=document.createElement('span');
- paletteIcon.className='bm-shortcut-icon';
- paletteIcon.textContent='🎨';
- customize.append(paletteIcon,document.createTextNode('Personnalisation'));
+ // Direct history and chart cards replace the redundant shortcuts.
  const colorToggle=document.createElement('button');
  colorToggle.type='button';colorToggle.className='bm-colors-toggle';
  colorToggle.textContent='🎨';colorToggle.title='Afficher les couleurs';
@@ -196,13 +188,13 @@
  function syncColorMode(){
   const open=!palette.hidden;
   stage.classList.toggle('bm-color-mode',open);
-  for(const button of [customize,colorToggle])button.setAttribute('aria-expanded',String(open));
+  colorToggle.setAttribute('aria-expanded',String(open));
   colorToggle.textContent=open?'✕':'🎨';
   colorToggle.title=open?'Masquer les couleurs et retrouver les mesures':'Afficher les couleurs';
   colorToggle.setAttribute('aria-label',colorToggle.title);
   window.dispatchEvent(new Event('mon-evolution-color-mode-changed'));
  }
- customize.onclick=colorToggle.onclick=()=>{
+ colorToggle.onclick=()=>{
   palette.hidden=!palette.hidden;
   syncColorMode();
   if(!palette.hidden){
@@ -210,20 +202,20 @@
    if(r.top<0||r.bottom>window.innerHeight)stage.scrollIntoView({behavior:'smooth',block:'start'});
   }
  };
- nav.append(customize);
- stage.insertAdjacentElement('afterend',nav);
  palette.hidden=true;
  const labelsToggle=document.createElement('button');labelsToggle.type='button';labelsToggle.className='bm-labels-toggle';
- let labelsHidden=false;try{labelsHidden=localStorage.getItem('bm-mannequin-labels-hidden')==='1';}catch{}
+ // Restore visible labels once on upgrade; subsequent explicit choices are remembered.
+ const labelPreference='bm-mannequin-labels-hidden-v2';
+ let labelsHidden=false;try{labelsHidden=localStorage.getItem(labelPreference)==='1';}catch{}
  function syncLabels(){
   stage.classList.toggle('bm-labels-hidden',labelsHidden);
-  labelsToggle.textContent=labelsHidden?'👁':'◉';
-  labelsToggle.title=labelsHidden?'Afficher les repères':'Masquer les repères';
+  labelsToggle.innerHTML=labelsHidden?'<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M2 12s4-7 10-7c6 0 10 7 10 7a18 18 0 0 1-3 3.5M6 6.5A18 18 0 0 0 2 12s4 7 10 7c1.7 0 3.2-.5 4.5-1.2"/></svg>':'<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+  labelsToggle.title=labelsHidden?'Afficher les étiquettes du mannequin':'Masquer les étiquettes du mannequin';
   labelsToggle.setAttribute('aria-label',labelsToggle.title);
   labelsToggle.setAttribute('aria-pressed',String(!labelsHidden));
   window.dispatchEvent(new Event('mon-evolution-color-mode-changed'));
  }
- labelsToggle.onclick=()=>{labelsHidden=!labelsHidden;try{localStorage.setItem('bm-mannequin-labels-hidden',labelsHidden?'1':'0');}catch{}syncLabels();};
+ labelsToggle.onclick=()=>{labelsHidden=!labelsHidden;try{localStorage.setItem(labelPreference,labelsHidden?'1':'0');}catch{}syncLabels();};
  stage.append(palette,colorToggle,labelsToggle);syncLabels();
  // Stage may be rebuilt after profile changes, so reattach the existing controls.
  new MutationObserver(()=>{

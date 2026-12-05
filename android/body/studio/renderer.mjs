@@ -51,6 +51,9 @@ css.textContent=[
  '#body-measurements .bm-shape-controls{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;margin:5px 0 8px}',
  '#body-measurements .bm-shape-controls button{flex:1 1 90px;min-width:0;cursor:pointer;border:1px solid #47788b;border-radius:9px;background:#153b52;color:#e8fbff;padding:8px 6px;min-height:41px;font-size:11px}',
  '#body-measurements .bm-shape-controls button[hidden]{display:none!important}',
+ '#body-measurements .bm-shape-controls button:not([data-mode="neutral"]){flex:1 1 0;min-width:0;padding:8px 3px;min-height:44px;font-size:12px}',
+ '#body-measurements .bm-shape-controls button[data-mode="neutral"]{flex:1 0 100%;min-height:40px;font-size:12px}',
+ '#body-measurements .bm-shape-controls button[data-mode="estimated"]{flex-grow:1.35}',
  '#body-measurements .bm-shape-controls button[aria-pressed="true"]{background:#1b706e;border-color:#8feeda;color:#fff;font-weight:800}',
  '#body-measurements .bm-zoom-tools{position:absolute;left:8px;top:8px;z-index:11;display:flex;gap:4px;align-items:center;background:#0b2c40df;border:1px solid #47788b;padding:3px;border-radius:9px;touch-action:manipulation}',
  '#body-measurements .bm-zoom-tools[hidden]{display:none!important}',
@@ -85,9 +88,9 @@ panel.insertAdjacentElement('afterend',controls);
 // Display modes only change the artistic 3D body; not the records or growth data.
 const shapeControls=document.createElement('div');shapeControls.className='bm-shape-controls';
 const modeButtons=new Map();
-for(const [mode,label] of [['measured','Mes mesures'],['neutral','↺ Réinitialiser'],['estimated','≈ Selon mon poids'],['manual','Manuel']]){
+for(const [mode,label] of [['measured','Mes mesures'],['estimated','Selon mon poids'],['manual','Manuel'],['neutral','↺ Réinitialiser']]){
  const button=document.createElement('button');button.type='button';button.textContent=label;
- button.setAttribute('aria-pressed','false');button.title=label;
+ button.setAttribute('aria-pressed','false');button.title=label;button.dataset.mode=mode;
  button.addEventListener('click',()=>setVisualMode(mode));
  modeButtons.set(mode,button);shapeControls.append(button);
 }

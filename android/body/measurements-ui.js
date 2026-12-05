@@ -460,7 +460,8 @@
    const label=document.createElement('label');
    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=chartSet.has(m.key);
    checkbox.onchange=()=>{if(checkbox.checked)chartSet.add(m.key);else chartSet.delete(m.key);renderGraph()};
-   const dot=document.createElement('span');dot.style.cssText='width:8px;height:8px;border-radius:50%;background:'+m.color;
+   label.dataset.selected=String(checkbox.checked);label.style.setProperty('--metric-color',m.color);
+   const dot=document.createElement('span');dot.className='bm-metric-dot';dot.setAttribute('aria-hidden','true');dot.textContent=checkbox.checked?'✓':'';
    label.append(checkbox,dot,document.createTextNode(m.short));key.append(label);
   }
   const graph=get('bm-graph');graph.replaceChildren();

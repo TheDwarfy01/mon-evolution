@@ -124,10 +124,10 @@ export function createStudioMarkers({stage,figure,camera,getBounds,getProfile,ge
   else help.textContent='Saisie non enregistrée. Vérifie le profil ou la saisie historique.';
  };
  const keepMounted=()=>{
-  if(!leaders.isConnected)stage.append(leaders);
-  if(!layer.isConnected)stage.append(layer);
-  if(!editor.isConnected)stage.append(editor);
-  if(!density.isConnected)stage.append(density);
+  if(!stage.contains(leaders))stage.append(leaders);
+  if(!stage.contains(layer))stage.append(layer);
+  if(!stage.contains(editor))stage.append(editor);
+  if(!stage.contains(density))stage.append(density);
  };
  new MutationObserver(keepMounted).observe(stage,{childList:true});
  function update(){
@@ -137,7 +137,7 @@ export function createStudioMarkers({stage,figure,camera,getBounds,getProfile,ge
    for(const tag of tags.values())tag.hidden=true;
    leaders.style.display='none';density.hidden=true;close();return;
   }
-  keepMounted();leaders.style.display='';density.hidden=!!p.anny;
+  keepMounted();layer.hidden=false;leaders.style.display='';density.hidden=!!p.anny;
   const bounds=getBounds(),width=stage.clientWidth,height=stage.clientHeight;
   if(width<120||height<120)return;
   leaders.setAttribute('viewBox','0 0 '+width+' '+height);
