@@ -22,3 +22,17 @@ test('measurement cards replace redundant shortcut row and restored labels are v
  assert.ok(source.includes("const labelPreference='bm-mannequin-labels-hidden-v2'"));
  assert.ok(source.includes("let labelsHidden=false"));
 });
+
+test('mannequin eye stays a compact touch target despite global SVG sizing',()=>{
+ const button=source.match(/#bm-model > \.bm-labels-toggle\{([^}]+)\}/)?.[1];
+ const glyph=source.match(/#bm-model > \.bm-labels-toggle > svg\{([^}]+)\}/)?.[1];
+ assert.ok(button&&glyph);
+ for(const side of ['width','height']){
+  for(const prefix of ['', 'min-', 'max-'])assert.ok(button.includes(prefix+side+':44px!important'));
+  assert.ok(glyph.includes(side+':21px!important'));
+  assert.ok(glyph.includes('max-'+side+':21px!important'));
+ }
+ assert.ok(button.includes('overflow:hidden!important'));
+ assert.ok(glyph.includes('position:static!important'));
+ assert.ok(source.includes('bm-color-mode .bm-labels-toggle{display:none!important}'));
+});
