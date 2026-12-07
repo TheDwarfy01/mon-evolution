@@ -20,6 +20,7 @@ import {annySnapshot} from './anny-profile.mjs';
 import {ANNY_ANCHORS,annyWeights,visualIndex,annyFile,isAnnyFile} from './anny-inline.mjs';
 import {REGIONS} from './measurement-morph.mjs';
 import {initialView,boundedView,pinchView,gestureDirection,needsRecenter} from './studio-zoom.mjs';
+import {mountExercisePanel} from './exercise-panel.mjs';
 
 (()=>{
 'use strict';
@@ -68,6 +69,7 @@ const btn=document.createElement('button');btn.type='button';btn.textContent='In
 const note=document.createElement('span');note.setAttribute('role','status');
 note.textContent='Module distinct de l’APK · textures, vêtements, cheveux et animation';
 panel.append(btn,note);stage.before(panel);
+queueMicrotask(()=>mountExercisePanel({section,anchor:panel,getProfile:profileInfo}));
 const controls=document.createElement('div');controls.className='bm-studio-controls';
 function selectOption(label,options){
  const field=document.createElement('label');

@@ -1,4 +1,4 @@
-name: Mon Evolution IMC v1.6.183 - Anny integre
+name: Mon Evolution IMC v1.6.184 - Anny integre
 on:
   workflow_dispatch:
   push:
@@ -9,6 +9,7 @@ on:
       - 'android/body/studio/anny-inline*'
       - 'android/body/studio/measurement-markers.mjs'
       - 'android/body/studio/renderer.mjs'
+      - 'android/body/studio/exercise-*'
       - 'android/body/measurements-ui.js'
       - 'android/body/reference-layout.js'
       - 'android/body/color-overlay.test.mjs'
@@ -252,7 +253,7 @@ jobs:
                   assert 'f.arms.some' in replacement
                   replacement=replacement.replace('recolor(pixels,state)','tintMaskedPart(ctx,masks[kind]')
                   replacement=replacement.replace('f.arms.some','maskSources()')
-                  # The 1.6.183 layout deliberately removes redundant shortcuts and
+                  # The 1.6.184 layout deliberately removes redundant shortcuts and
                   # replaces the old palette header with two accessible stage controls.
                   old_layout_tokens='"bm-measure-lines","bm-silhouette-shortcuts","bm-ref-side","bm-palette-header"'
                   new_layout_tokens='"bm-measure-lines","bm-ref-side","bm-colors-toggle","bm-labels-toggle","bm-mannequin-labels-hidden-v2","stage.append(palette,colorToggle,labelsToggle)","history.append(form)"'
@@ -1057,6 +1058,8 @@ jobs:
         run: |
           set -euo pipefail
           node --test android/body/studio/anny-profile.test.mjs android/body/studio/anny-inline.test.mjs android/body/studio/studio-zoom.test.mjs
+          node --test android/body/studio/exercise-poses.test.mjs android/body/studio/exercise-panel.test.mjs
+          node --check android/body/studio/exercise-panel.mjs
           npm install --prefix android/body/studio --no-audit --no-fund
           android/body/studio/node_modules/.bin/esbuild android/body/studio/renderer.mjs --bundle --format=iife --target=chrome112 --minify --legal-comments=inline --outfile=android/body/makehuman-studio-bundle.js
           test -s android/body/makehuman-studio-bundle.js
@@ -1322,12 +1325,12 @@ jobs:
           p=root/'build.gradle'
           s=p.read_text()
           assert s.count('versionCode 194')==1 and s.count("versionName '1.6.178'")==1
-          p.write_text(s.replace('versionCode 194','versionCode 199').replace("versionName '1.6.178'","versionName '1.6.183'"))
+          p.write_text(s.replace('versionCode 194','versionCode 200').replace("versionName '1.6.178'","versionName '1.6.184'"))
           p=root/'src/main/AndroidManifest.xml'
-          s=p.read_text().replace('android:versionCode="194"','android:versionCode="199"').replace('android:versionName="1.6.178"','android:versionName="1.6.183"')
+          s=p.read_text().replace('android:versionCode="194"','android:versionCode="200"').replace('android:versionName="1.6.178"','android:versionName="1.6.184"')
           p.write_text(s)
           p=root/'src/main/assets/index.html'
-          s=p.read_text().replace('1.6.178','1.6.183')
+          s=p.read_text().replace('1.6.178','1.6.184')
           anchor='dialog.append(aboutCard);'
           assert s.count(anchor)==1
           addition="""if(!aboutCard.querySelector('#developer-support')){
@@ -1344,7 +1347,7 @@ jobs:
           s=s.replace(anchor,addition+anchor,1)
           p.write_text(s)
           p=root/'src/main/java/fr/monevolution/app/MainActivity.java'
-          s=p.read_text().replace('1.6.178','1.6.183')
+          s=p.read_text().replace('1.6.178','1.6.184')
           anchor='@JavascriptInterface public void openOfficialUrl(String url) {'
           assert s.count(anchor)==1
           addition="""@JavascriptInterface public void openDeveloperSupport(String amount) {
@@ -1361,13 +1364,13 @@ jobs:
           s=s.replace(anchor,addition+anchor,1)
           p.write_text(s)
           PY
-          grep -Fq 'versionCode 199' android/source-1.6.143/app/build.gradle
+          grep -Fq 'versionCode 200' android/source-1.6.143/app/build.gradle
           grep -Fq 'openDeveloperSupport(amount)' android/source-1.6.143/app/src/main/assets/index.html
           grep -Fq 'https://paypal.me/mariozeller' android/source-1.6.143/app/src/main/java/fr/monevolution/app/MainActivity.java
       - name: Actualiser la detection des mises a jour
         run: |
           set -euo pipefail
-          python3 android/patches/update-refresh.py android/source-1.6.143 1.6.183
+          python3 android/patches/update-refresh.py android/source-1.6.143 1.6.184
           grep -Fq 'installedAppVersion()' android/source-1.6.143/app/src/main/java/fr/monevolution/app/MainActivity.java
           grep -Fq 'Chargement du graphique en cours' android/body/studio/renderer.mjs
       - name: Integrer les themes noir AMOLED et blanc
@@ -1425,14 +1428,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
             --ks /tmp/mon-evolution.jks --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS \
-            --out downloads/Mon_Evolution_IMC_v1.6.183.apk /tmp/mon-evolution-aligned.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose downloads/Mon_Evolution_IMC_v1.6.183.apk
+            --out downloads/Mon_Evolution_IMC_v1.6.184.apk /tmp/mon-evolution-aligned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose downloads/Mon_Evolution_IMC_v1.6.184.apk
           rm -f /tmp/mon-evolution.jks
       - name: Conserver l APK signe de validation
         uses: actions/upload-artifact@v4
         with:
-          name: Mon_Evolution_IMC_v1.6.183
-          path: downloads/Mon_Evolution_IMC_v1.6.183.apk
+          name: Mon_Evolution_IMC_v1.6.184
+          path: downloads/Mon_Evolution_IMC_v1.6.184.apk
           retention-days: 7
           if-no-files-found: error
 
@@ -1442,11 +1445,11 @@ jobs:
         run: |
           set -euo pipefail
           # Stable direct-download alias: same signed APK bytes, same name for every release.
-          cp downloads/Mon_Evolution_IMC_v1.6.183.apk downloads/Mon_Evolution_IMC.apk
-          cmp downloads/Mon_Evolution_IMC_v1.6.183.apk downloads/Mon_Evolution_IMC.apk
-          if gh release view v1.6.183 >/dev/null 2>&1; then
-            gh release upload v1.6.183 downloads/Mon_Evolution_IMC_v1.6.183.apk downloads/Mon_Evolution_IMC.apk --clobber
-            gh release edit v1.6.183 --prerelease=false --latest
+          cp downloads/Mon_Evolution_IMC_v1.6.184.apk downloads/Mon_Evolution_IMC.apk
+          cmp downloads/Mon_Evolution_IMC_v1.6.184.apk downloads/Mon_Evolution_IMC.apk
+          if gh release view v1.6.184 >/dev/null 2>&1; then
+            gh release upload v1.6.184 downloads/Mon_Evolution_IMC_v1.6.184.apk downloads/Mon_Evolution_IMC.apk --clobber
+            gh release edit v1.6.184 --prerelease=false --latest
           else
-            gh release create v1.6.183 downloads/Mon_Evolution_IMC_v1.6.183.apk downloads/Mon_Evolution_IMC.apk --target "$GITHUB_SHA" --latest --title "Mon Évolution IMC 1.6.183 — Anny intégré" --notes "Base Anny 1.6.182 conservée. Thèmes bleu classique, noir AMOLED, blanc et automatique Android, avec graphiques et zones IMC en couleur et contraste adapté au fond clair. VersionCode 199. Rendu à vérifier sur appareil."
+            gh release create v1.6.184 downloads/Mon_Evolution_IMC_v1.6.184.apk downloads/Mon_Evolution_IMC.apk --target "$GITHUB_SHA" --latest --title "Mon Évolution IMC 1.6.184 — Anny intégré" --notes "Base Anny 1.6.183 conservée. Réintégration de 50 exercices hors ligne avec robot indépendant, chronomètre, répétitions manuelles, repos, séances adultes progressives et historique local. Thèmes et données existants conservés par conception. VersionCode 200. Animations et installation à valider sur appareil."
           fi
