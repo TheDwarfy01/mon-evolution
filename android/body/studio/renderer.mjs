@@ -49,6 +49,18 @@ css.textContent=[
  '#body-measurements .bm-shape-controls button{flex:1 1 90px;min-width:0;cursor:pointer;border:1px solid #47788b;border-radius:9px;background:#153b52;color:#e8fbff;padding:8px 6px;min-height:41px;font-size:11px}',
  '#body-measurements .bm-shape-controls button[aria-pressed="true"]{background:#1b706e;border-color:#8feeda;color:#fff;font-weight:800}',
  '#body-measurements .bm-shape-warning{width:100%;font-size:11px;color:#bdd8df;line-height:1.4;margin:2px 0 0}',
+ '#body-measurements .bm-exercise-panel summary{cursor:pointer;font-size:15px;font-weight:750;padding:5px 0;}',
+ '#body-measurements .bm-sport-transport{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0;}',
+ '#body-measurements .bm-sport-transport button{min-height:54px;border-radius:10px;border:1px solid #639ba3;background:#183c52;color:#fff;font-size:13px;font-weight:750;cursor:pointer;padding:7px 3px;}',
+ '#body-measurements .bm-sport-transport button:first-child{background:#17665b;border-color:#79d6c1;}',
+ '#body-measurements .bm-sport-transport button:last-child{background:#633940;border-color:#ca9398;}',
+ '#body-measurements .bm-exercise-panel button:disabled{opacity:.42;cursor:default;}',
+ '#body-measurements .bm-sport-state{font-size:13px;font-weight:750;color:#c5f8ee;margin:8px 0 2px;}',
+ '#body-measurements .bm-sport-clock{font-size:25px;font-weight:750;font-variant-numeric:tabular-nums;margin:0 0 7px;}',
+ '#body-measurements .bm-sport-progress{width:100%;height:8px;accent-color:#6fcfb9;}',
+ '#body-measurements .bm-sport-extra{border-top:1px solid #47788b;padding-top:8px;margin-top:8px;}',
+ '#body-measurements #bm-model.bm-exercise-view{height:clamp(285px,48vh,410px)!important;min-height:285px!important;}',
+ '#body-measurements #bm-model.bm-exercise-view .bm-point,#body-measurements #bm-model.bm-exercise-view .bm-studio-landmarks,#body-measurements #bm-model.bm-exercise-view .bm-studio-density{display:none!important;}',
  '#body-measurements #bm-main.bm-table-only .bm-studio-controls,#body-measurements #bm-main.bm-table-only .bm-shape-controls{display:none!important;}'
 ].join('\n');
 document.head.append(css);
@@ -97,6 +109,8 @@ let studioBounds=null,studioMarkers=null,markerProfile=null,studioBones=[];
 // The session is local and voluntary. Counts are manual, never inferred from motion.
 const exerciseState={id:'idle',phase:0,elapsed:0,manual:0,speed:1,playing:false,rest:0,resting:false,plan:[],step:0};
 let exerciseRig=null,exerciseRigSource=null,exerciseBase=null,exerciseProfile=null,exerciseSpine=null;
+let sportYaw=0,sportCamera=null;
+const inSport=()=>exercisePanel.open&&exerciseState.id!=='idle';
 const exercisePanel=document.createElement('details');
 exercisePanel.className='bm-exercise-panel';exercisePanel.hidden=true;
 exercisePanel.style.cssText='margin:10px 0;padding:10px;border:1px solid #47788b;border-radius:12px;background:#12354c;color:#e8fbff';
@@ -124,74 +138,76 @@ function populateSportOptions(child){
 }
 populateSportOptions(false);
 const speed=sportSelect('Vitesse',[.25,.5,.75,1,1.5,2].map(n=>[n,'×'+n]));speed.value='1';
-const duration=sportSelect('Séance automatique',[[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes']]);
-const level=sportSelect('Niveau',[['beginner','Débutant'],['intermediate','Intermédiaire']]);
-const buttons=document.createElement('div');buttons.className='bm-shape-controls';exercisePanel.append(buttons);
-function sportButton(label,action){
- const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action);buttons.append(b);return b;
+const view=sportSelect('Angle de vue',[['auto','Automatique'],['front','De face'],['three','Trois quarts'],['side','De profil']]);
+const stateLabel=document.createElement('p');stateLabel.className='bm-sport-state';stateLabel.setAttribute('role','status');
+const clock=document.createElement('p');clock.className='bm-sport-clock';
+const progress=document.createElement('progress');progress.className='bm-sport-progress';progress.max=1;progress.value=0;progress.setAttribute('aria-label','Progression');
+const transport=document.createElement('div');transport.className='bm-sport-transport';
+exercisePanel.append(stateLabel,clock,progress,transport);
+const extra=document.createElement('details');extra.className='bm-sport-extra';
+const extraTitle=document.createElement('summary');extraTitle.textContent='Séance, repos et répétitions';extra.append(extraTitle);
+const advanced=document.createElement('div');advanced.className='bm-studio-controls';extra.append(advanced);
+const duration=sportSelect('Durée de séance',[[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes']]);advanced.append(duration.parentElement);
+const level=sportSelect('Niveau',[['beginner','Débutant'],['intermediate','Intermédiaire']]);advanced.append(level.parentElement);
+const buttons=document.createElement('div');buttons.className='bm-shape-controls';extra.append(buttons);
+function sportButton(label,action,target=buttons){
+ const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',action);target.append(b);return b;
 }
-const playSport=sportButton('Démarrer',()=>{
- if(!active||movement.value==='idle')return;
- if(exerciseState.resting){exerciseState.resting=false;exerciseState.rest=0;}
- exerciseState.playing=!exerciseState.playing;updateSportUI();
-});
-sportButton('Réinitialiser',()=>{resetSport(false);updateSportUI();});
-sportButton('+1 répétition',()=>{exerciseState.manual++;updateSportUI();});
-sportButton('−1 répétition',()=>{exerciseState.manual=Math.max(0,exerciseState.manual-1);updateSportUI();});
-sportButton('Repos 30 s',()=>{exerciseState.playing=false;exerciseState.rest=30;exerciseState.resting=true;updateSportUI();});
-sportButton('Créer ma séance',()=>{
- if(!active)return;
- resetSport(false);
+function resetView(){
+ const id=exerciseState.id, floor=exercisePose(id,0).body.floor;
+ const frontal=['lateral','sideLeg','stepTouch','jack','lowJack','sideLunge','openArms','armCircle','reverseCircle'].includes(id);
+ sportYaw=view.value==='front'?0:view.value==='three'?Math.PI/4:view.value==='side'?Math.PI/2:floor?Math.PI*.43:frontal?Math.PI*.08:Math.PI*.28;
+}
+view.addEventListener('change',()=>{resetView();renderOnce();});
+const playSport=sportButton('▶ Lire',()=>{if(active&&exerciseById(exerciseState.id)){exerciseState.playing=true;exerciseState.finished=false;updateSportUI();}},transport);
+const pauseSport=sportButton('Ⅱ Pause',()=>{exerciseState.playing=false;updateSportUI();},transport);
+const stopSport=sportButton('■ Arrêter',()=>{resetSport(false);updateSportUI();},transport);
+const more=sportButton('+1 répétition',()=>{exerciseState.manual++;updateSportUI();});
+const less=sportButton('−1 répétition',()=>{exerciseState.manual=Math.max(0,exerciseState.manual-1);updateSportUI();});
+const restButton=sportButton('Repos 30 s',()=>{if(!exerciseById(exerciseState.id))return;exerciseState.playing=true;exerciseState.rest=30;exerciseState.resting=true;updateSportUI();});
+sportButton('Préparer la séance',()=>{
+ if(!active)return;resetSport(false);
  exerciseState.plan=makeRoutine(duration.value,level.value,Boolean(markerProfile?.child));
  setSportMovement(exerciseState.plan[0].id);updateSportUI();
 });
-sportButton('Exercice suivant',()=>{if(exerciseState.plan.length)advanceRoutine();updateSportUI();});
-const sportStatus=document.createElement('p');sportStatus.className='bm-shape-warning';sportStatus.setAttribute('role','status');
+const nextButton=sportButton('Exercice suivant',()=>{if(exerciseState.plan.length)advanceRoutine();updateSportUI();});
+const sportStatus=document.createElement('p');sportStatus.className='bm-shape-warning';
 const sportTip=document.createElement('p');sportTip.className='bm-shape-warning';
-exercisePanel.append(sportStatus,sportTip);
+exercisePanel.append(sportStatus,sportTip,extra);
 function setSportMovement(id){
  exerciseState.id=id;movement.value=id;exerciseState.phase=0;exerciseState.elapsed=0;exerciseState.manual=0;
- exerciseState.playing=false;exerciseState.rest=0;exerciseState.resting=false;
- if(id==='idle')restoreSportPose();
+ exerciseState.playing=false;exerciseState.rest=0;exerciseState.resting=false;exerciseState.finished=false;
+ resetView();if(id==='idle')restoreSportPose();
 }
-function resetSport(idle=true){
- exerciseState.plan=[];exerciseState.step=0;setSportMovement(idle?'idle':movement.value);
-}
+function resetSport(idle=true){exerciseState.plan=[];exerciseState.step=0;setSportMovement(idle?'idle':movement.value);}
 function advanceRoutine(){
  const next=exerciseState.plan[exerciseState.step+1];
- if(!next){resetSport(true);sportTip.textContent='Séance terminée.';return;}
- const rest=exerciseState.plan[exerciseState.step]?.rest||0;
- exerciseState.step++;setSportMovement(next.id);
- exerciseState.rest=rest;exerciseState.resting=rest>0;
+ if(!next){resetSport(false);exerciseState.finished=true;return;}
+ const rest=exerciseState.plan[exerciseState.step]?.rest||0,wasPlaying=exerciseState.playing;
+ exerciseState.step++;setSportMovement(next.id);exerciseState.rest=rest;exerciseState.resting=rest>0;exerciseState.playing=wasPlaying;
 }
+function setText(el,txt){if(el.textContent!==txt)el.textContent=txt;}
 function updateSportUI(){
  const ex=exerciseById(exerciseState.id),step=exerciseState.plan[exerciseState.step];
- const msg='Temps : '+formatSeconds(exerciseState.elapsed)+' · Répétitions saisies : '+exerciseState.manual+
-  (exerciseState.resting?' · Repos : '+formatSeconds(Math.ceil(exerciseState.rest)):'')+
-  (step?' · Séance '+(exerciseState.step+1)+'/'+exerciseState.plan.length+' ('+formatSeconds(step.seconds)+')':'');
- if(sportStatus.textContent!==msg)sportStatus.textContent=msg;
- playSport.textContent=exerciseState.playing?'Pause':'Démarrer';
- playSport.disabled=!active||!ex;
- const tip=(ex?ex.tip+' ':'')+'Démonstration indicative non validée. Arrêter en cas de douleur. Compteur manuel, sans caméra.';
- if(sportTip.textContent!==tip)sportTip.textContent=tip;
+ const paused=!exerciseState.playing&&(exerciseState.elapsed>0||exerciseState.resting);
+ setText(stateLabel,exerciseState.finished?'Séance terminée':!ex?'Choisir un exercice':exerciseState.resting?(paused?'Repos en pause':'Repos en cours'):exerciseState.playing?'Animation en cours':paused?'En pause':'Prêt à démarrer');
+ setText(clock,exerciseState.resting?formatSeconds(Math.ceil(exerciseState.rest)):formatSeconds(exerciseState.elapsed));
+ progress.value=exerciseState.resting?Math.max(0,1-exerciseState.rest/30):step?Math.min(1,exerciseState.elapsed/step.seconds):exerciseState.phase;
+ setText(playSport,paused?'▶ Reprendre':'▶ Lire');
+ playSport.disabled=!active||!ex||exerciseState.playing;pauseSport.disabled=!active||!exerciseState.playing;stopSport.disabled=!active||!ex;
+ more.disabled=!active||!ex;less.disabled=!active||!ex||!exerciseState.manual;restButton.disabled=!active||!ex||exerciseState.resting;nextButton.disabled=!active||!step;
+ setText(sportStatus,(ex?ex.label+' · ':'')+'Répétitions manuelles : '+exerciseState.manual+(step?' · Séance '+(exerciseState.step+1)+'/'+exerciseState.plan.length+' · '+formatSeconds(step.seconds):''));
+ setText(sportTip,(ex?ex.tip+' ':'')+'Démonstration indicative non validée. Arrêter en cas de douleur. Compteur manuel, sans caméra.');
 }
 movement.addEventListener('change',()=>{resetSport(false);updateSportUI();});
 speed.addEventListener('change',()=>{exerciseState.speed=+speed.value;});
-exercisePanel.addEventListener('toggle',()=>{if(!exercisePanel.open){resetSport(true);updateSportUI();}});
+exercisePanel.addEventListener('toggle',()=>{if(!exercisePanel.open)resetSport(true);else if(exerciseState.id==='idle'){movement.value='walk';resetSport(false);}updateSportUI();renderOnce();});
 function tickSport(dt){
  if(!exercisePanel.open||section.hidden||document.hidden){exerciseState.playing=false;updateSportUI();return;}
- if(exerciseState.resting){
-  exerciseState.rest=Math.max(0,exerciseState.rest-dt);
-  if(!exerciseState.rest)exerciseState.resting=false;
- }else if(exerciseState.playing){
-  const ex=exerciseById(exerciseState.id);
-  if(ex){
-   exerciseState.elapsed+=dt;
-   exerciseState.phase=(exerciseState.phase+Math.min(dt,.25)*exerciseState.speed/ex.seconds)%1;
-   const step=exerciseState.plan[exerciseState.step];
-   if(step&&exerciseState.elapsed>=step.seconds)advanceRoutine();
-  }
- }
+ if(!exerciseState.playing)return;
+ dt=Math.min(.25,Math.max(0,dt));
+ if(exerciseState.resting){exerciseState.rest=Math.max(0,exerciseState.rest-dt);if(!exerciseState.rest)exerciseState.resting=false;}
+ else{const ex=exerciseById(exerciseState.id);if(ex){exerciseState.elapsed+=dt;exerciseState.phase=(exerciseState.phase+dt*exerciseState.speed/ex.seconds)%1;const step=exerciseState.plan[exerciseState.step];if(step&&exerciseState.elapsed>=step.seconds)advanceRoutine();}}
  updateSportUI();
 }
 const basePositions=new WeakMap();
@@ -329,7 +345,7 @@ function init(){
  window.addEventListener('resize',renderOnce);
  studioMarkers=createStudioMarkers({
   stage,figure,camera,getBounds:getBodyBounds,
-  getProfile:()=>markerProfile,getBones:()=>studioBones,isActive:()=>active
+  getProfile:()=>markerProfile,getBones:()=>studioBones,isActive:()=>active&&!inSport()
  });
 }
 function registerMaterials(group,type,p){
@@ -588,19 +604,19 @@ function applySportPose(){
  }
  if(exerciseRig.some(r=>['upperarm','lowerarm','hand','thigh','calf','foot'].some(k=>!r[k])))return;
  if(!exerciseBase){
-  figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
+  figure.position.y=0;figure.rotation.set(0,sportYaw,0,'YXZ');figure.updateWorldMatrix(true,true);
   exerciseBase={quats:studioBones.map(b=>b.quaternion.clone()),
    floor:Math.min(...exerciseRig.map(r=>(r.toe||r.foot).getWorldPosition(new THREE.Vector3()).y))};
  }
  studioBones.forEach((b,i)=>b.quaternion.copy(exerciseBase.quats[i]));
- figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
+ figure.position.y=0;figure.rotation.set(0,sportYaw,0,'YXZ');figure.updateWorldMatrix(true,true);
  figure.getWorldQuaternion(poseFigureQ);
  const bmi=markerProfile?.weight/Math.pow(markerProfile?.height/100,2);
  const clearance=Number.isFinite(bmi)&&!markerProfile?.child?Math.max(.13,Math.min(.29,.13+(bmi-25)*.008)):.13;
  const pose=exercisePose(exerciseState.id,exerciseState.phase,clearance);
  const neutralQ=poseFigureQ.clone();
  // The figure may lie down; YXZ keeps the user-controlled yaw independent of pitch.
- figure.rotation.set(pose.body.pitch,yaw,0,'YXZ');figure.updateWorldMatrix(true,true);
+ figure.rotation.set(pose.body.pitch,sportYaw,0,'YXZ');figure.updateWorldMatrix(true,true);
  figure.getWorldQuaternion(poseFigureQ);
  if(pose.body.bend&&exerciseSpine?.lower&&exerciseSpine?.upper){
   aimRelaxedBone(exerciseSpine.lower,exerciseSpine.upper,0,Math.sin(pose.body.bend),Math.cos(pose.body.bend));
@@ -631,13 +647,28 @@ function renderOnce(){
     canvas.height!==Math.floor(h*renderer.getPixelRatio()))
      renderer.setSize(w,h,false);
  const ratio=w/h;
- const floorMode=exercisePanel.open&&exerciseState.id!=='idle'&&exercisePose(exerciseState.id,exerciseState.phase).body.floor;
- const half=floorMode?Math.max(1.2,1.08/Math.max(.15,ratio)):1.2;
- camera.left=-half*ratio;camera.right=half*ratio;
- camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
- figure.rotation.y=yaw;
- if(exercisePanel.open&&exerciseState.id!=='idle')applySportPose();
- else{if(exerciseBase)restoreSportPose();figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');applyRelaxedArms();}
+ const sporting=inSport();
+ stage.classList.toggle('bm-exercise-view',sporting);
+ let half=1.2;
+ if(sporting){
+  if(!sportCamera)sportCamera={position:camera.position.clone(),quaternion:camera.quaternion.clone()};
+  applySportPose();
+  const floorMode=exercisePose(exerciseState.id,exerciseState.phase).body.floor;
+  const h=Math.max(.5,getBodyBounds().height||1.7);
+  const joints=(exerciseRig||[]).flatMap(r=>[r.upperarm,r.lowerarm,r.hand,r.thigh,r.calf,r.foot,r.toe]).concat([exerciseSpine?.head,exerciseSpine?.pelvis]).filter(Boolean);
+  if(joints.length){
+   // Frame the actual rig, with a generous margin for the head, clothing and feet.
+   const points=joints.map(b=>b.getWorldPosition(new THREE.Vector3()));
+   const center=new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+   camera.position.copy(center).add(new THREE.Vector3(0,floorMode?.45:.14,4.5));camera.lookAt(center);camera.updateMatrixWorld(true);
+   const margin=h*.19;
+   half=Math.max(h*(floorMode?.62:.76),...points.map(p=>{p.applyMatrix4(camera.matrixWorldInverse);return Math.max(Math.abs(p.y)+margin,(Math.abs(p.x)+margin)/Math.max(.15,ratio));}));
+  }
+ }else{
+  if(sportCamera){camera.position.copy(sportCamera.position);camera.quaternion.copy(sportCamera.quaternion);sportCamera=null;}
+  if(exerciseBase)restoreSportPose();figure.position.y=0;figure.rotation.set(0,yaw,0,'YXZ');applyRelaxedArms();
+ }
+ camera.left=-half*ratio;camera.right=half*ratio;camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();
  renderer.render(scene,camera);
  studioMarkers?.update();
 }
@@ -678,7 +709,7 @@ function configure(){
  const bb=new THREE.Box3().setFromObject(body);
  const size=bb.getSize(new THREE.Vector3());
  // The age morph changes body height; camera tracks the current figure.
- if(Number.isFinite(size.y)&&size.y>.15){
+ if(!inSport()&&Number.isFinite(size.y)&&size.y>.15){
   const target=(bb.min.y+bb.max.y)*.5;
   camera.position.y=target+Math.max(1.0,size.y*.2);
   camera.lookAt(0,target,0);
@@ -774,7 +805,7 @@ function stopPreview(manual=false){
   const current=profileInfo();
   if(current)rememberVisibility(current.id,false);
  }
- active=false;exercisePanel.hidden=true;exercisePanel.open=false;resetSport(true);if(raf)cancelAnimationFrame(raf);raf=0;lastY=0;
+ active=false;exercisePanel.hidden=true;exercisePanel.open=false;stage.classList.remove('bm-exercise-view');sportCamera=null;resetSport(true);if(raf)cancelAnimationFrame(raf);raf=0;lastY=0;
  studioMarkers?.update();
  stage.classList.remove('bm-makehuman-active');
  btn.textContent='Afficher le mannequin 3D';
@@ -851,10 +882,10 @@ canvas.addEventListener('webglcontextlost',e=>{
 });
 canvas.addEventListener('pointerdown',e=>{
  if(!active)return;
- pointer={x:e.clientX,angle:yaw};canvas.setPointerCapture(e.pointerId);
+ pointer={x:e.clientX,angle:inSport()?sportYaw:yaw};canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove',e=>{
- if(pointer){yaw=pointer.angle+(e.clientX-pointer.x)*.008;renderOnce();}
+ if(pointer){const angle=pointer.angle+(e.clientX-pointer.x)*.008;if(inSport())sportYaw=angle;else yaw=angle;renderOnce();}
 });
 canvas.addEventListener('pointerup',()=>{pointer=null;});
 canvas.addEventListener('pointercancel',()=>{pointer=null;});
