@@ -68,6 +68,9 @@
     }
     header.replaceChildren();
     const state = status(); lastStatus = state.state;
+    if(enabled() && state.state==='ready' && !document.hidden && list.getClientRects().length) {
+      try { AndroidBackup.aiWarm?.(); } catch (_) { /* older native bridge */ }
+    }
     const compact = enabled() && !aiSettingsExpanded && !autoRun.stopped &&
       (state.state === 'ready' || state.state === 'analyzing');
     if (compact) {
