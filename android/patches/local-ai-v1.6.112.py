@@ -51,6 +51,9 @@ replace_exact(java,"    public class Bridge {",
         @JavascriptInterface public String aiRemove() {
             return mealAi==null ? "{\\"state\\":\\"incompatible\\"}" : mealAi.remove();
         }
+        @JavascriptInterface public void aiWarm() {
+            if(mealAi!=null)mealAi.warm();
+        }
         @JavascriptInterface public void aiAnalyze(String token,String photo,String description) {
             if(mealAi!=null)mealAi.analyze(token,photo,description==null?"":description);
         }
