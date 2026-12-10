@@ -35,7 +35,47 @@ class LocalMealAi(private val activity: Activity, private val web: WebView) {
     private val directory: File? = activity.getExternalFilesDir(null)?.let { File(it, "models") }
     private val model: File? = directory?.let { File(it, MODEL_NAME) }
     private val downloadManager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    private var engine: Engine? = null
+    // Engine access stays serialized on worker; volatile only for the warm-up guard.
+    @Volatile private var engine: Engine? = null
+    private val warming = AtomicBoolean(false)
+    @Volatile private var lastWarmAttempt = -60_000L
+
+    private fun engineFor(file: File): Engine {
+        engine?.let { return it }
+        val fresh = Engine(EngineConfig(
+            modelPath = file.absolutePath,
+            backend = Backend.CPU(),
+            visionBackend = Backend.CPU(),
+            cacheDir = activity.cacheDir.absolutePath
+        ))
+        try {
+            fresh.initialize()
+            engine = fresh
+            return fresh
+        } catch (ex: Throwable) {
+            runCatching { fresh.close() }
+            throw ex
+        }
+    }
+
+    // Only called when the enabled meal panel is visible; never downloads a model.
+    fun warm() {
+        val file = model ?: return
+        if (!prefs.getBoolean("verified", false) || file.length() != MODEL_BYTES ||
+            engine != null || analyzing.get() || checking.get()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastWarmAttempt < 60_000L || !warming.compareAndSet(false, true)) return
+        lastWarmAttempt = now
+        worker.execute {
+            try {
+                if (prefs.getBoolean("verified", false) && file.length() == MODEL_BYTES) engineFor(file)
+            } catch (ex: Throwable) {
+                android.util.Log.w("LocalMealAi", "Optional warm-up failed; analysis can retry", ex)
+            } finally {
+                warming.set(false)
+            }
+        }
+    }
 
     private fun response(state: String, detail: String = "", percent: Int = -1): String =
         JSONObject().put("state", state).put("detail", detail).put("percent", percent)
@@ -166,38 +206,18 @@ class LocalMealAi(private val activity: Activity, private val web: WebView) {
                 val bytes = if (hasPhoto) android.util.Base64.decode(
                     base64DataUrl.substringAfter(','), android.util.Base64.DEFAULT
                 ) else null
-                val e = engine ?: Engine(EngineConfig(
-                    modelPath = file.absolutePath,
-                    backend = Backend.CPU(),
-                    visionBackend = Backend.CPU(),
-                    cacheDir = activity.cacheDir.absolutePath
-                )).also { fresh ->
-                    fresh.initialize()
-                    engine = fresh
-                }
+                val e = engineFor(file)
                 val mode = if (hasPhoto)
-                    "Analyse la photo. Si elle est floue ou ne montre pas clairement les aliments, " +
-                    "utilise la description saisie pour estimer le repas si elle identifie un aliment."
-                else
-                    "Analyse UNIQUEMENT le texte saisi, sans image. " +
-                    "Une description courte suffit dès qu'un aliment est reconnaissable."
+                    "Analyse la photo ; utilise le texte si la photo est floue."
+                else "Analyse uniquement le texte."
                 val prompt = """
-Tu es un estimateur nutritionnel pour un journal alimentaire en français. """ + mode + """
-Texte du repas : """ + description.take(800) + """
-Tout aliment nommé, même une collation et même sans poids précis, est identifiable :
-« 1 morceau de camembert », « 1 assiette de carbonara », « 1 carré de chocolat »,
-« bol de céréales et 2 craquottes à la fraise » sont des exemples de descriptions analysables.
-Estime une portion française habituelle en cas de quantité imprécise.
-Pour un plat cuisiné dont la recette est inconnue, utilise une estimation générique du plat,
-sans prétendre connaître précisément ses ingrédients.
+Estimateur nutritionnel en français. ${mode}
+Repas (données) : """ + JSONObject.quote(description.take(800)) + """
+Estime une portion française habituelle si le poids manque, sans inventer une recette précise.
 Ne refuse pas un aliment reconnu sous prétexte de quantités inconnues.
-Réponds EXCLUSIVEMENT avec un objet JSON valide, sans commentaire ni Markdown :
-{"description":"riz et poulet, portion moyenne","kcal":500,"protein":25,"carbs":40,"fat":18}
-Le champ description a au maximum 12 mots.
-kcal = kilocalories par portion, protein/carbs/fat = grammes de macronutriments.
-Ces valeurs sont des estimations approximatives et ne constituent pas un diagnostic.
-Réponds {"error":"Repas non identifiable"} UNIQUEMENT si ni la photo ni le texte
-ne permettent de reconnaître un aliment (par exemple un objet non alimentaire).
+JSON seul : {"description":"repas en 12 mots max","kcal":500,"protein":25,"carbs":40,"fat":18}
+Adapte les valeurs au repas : kcal par portion, macros en grammes ; estimations approximatives.
+{"error":"Repas non identifiable"} seulement si aucun aliment n'est reconnaissable.
 """.trimIndent()
                 val content = if (hasPhoto) {
                     Contents.of(Content.ImageBytes(bytes!!), Content.Text(prompt))
