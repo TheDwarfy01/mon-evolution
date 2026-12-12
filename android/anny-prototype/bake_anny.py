@@ -2,7 +2,7 @@
 First diagnostic: material regions on one continuous surface, not actual garments.
 No network access or optional SMPL assets permitted during generation.
 """
-import sys, json, struct, math
+import sys, json, struct, math, base64
 from pathlib import Path
 import numpy as np
 import torch
@@ -81,7 +81,7 @@ def relaxed_arm_pose(bones,clearance):
         checks.append((upper,lower,wrist))
     return result,checks
 
-def sample(gender,weight=.5,changes=None,arm_angle=0.):
+def sample(gender,weight=.5,changes=None,arm_angle=0.,return_joints=False):
     ph = {k:torch.tensor([.5]) for k in model.phenotype_labels}
     ph.update(gender=torch.tensor([gender]),age=torch.tensor([.67]),weight=torch.tensor([weight]),muscle=torch.tensor([.35]))
     kw = {k:torch.tensor([v]) for k,v in (changes or {}).items()}
@@ -113,7 +113,38 @@ def sample(gender,weight=.5,changes=None,arm_angle=0.):
     v=v[:,[0,2,1]].copy()
     v[:,2]*=-1
     assert np.isfinite(v).all()
+    if return_joints:
+        j=joint_positions(out["bone_poses"][0])[:,[0,2,1]].copy()
+        j[:,2]*=-1
+        return v,j.astype(np.float32)
     return v
+def exercise_rig(base_joints,variants):
+    # Use the actual Anny articulation weights, not a heuristic body segmentation.
+    ids=model.vertex_bone_indices.detach().cpu().numpy()
+    weights=model.vertex_bone_weights.detach().cpu().numpy()
+    labels=list(model.bone_labels);parents=[int(p) for p in model.bone_parents]
+    assert len(labels)==len(parents)==len(base_joints)
+    assert len(labels)<65536 and len(ids)==13718 and ids.shape==weights.shape
+    assert np.isfinite(weights).all() and np.all(weights>=0)
+    # WebGL uses four influences; retain strongest and normalize, pad if needed.
+    order=np.argsort(-weights,axis=1)[:,:4]
+    i=np.take_along_axis(ids,order,axis=1)
+    w=np.take_along_axis(weights,order,axis=1)
+    retained=w.sum(1)
+    assert np.all(retained>0) and np.all(i>=0) and np.all(i<len(labels))
+    if i.shape[1]<4:
+        pad=4-i.shape[1];i=np.pad(i,((0,0),(0,pad)));w=np.pad(w,((0,0),(0,pad)))
+    w=w/retained[:,None]
+    encode=lambda a:base64.b64encode(np.ascontiguousarray(a).tobytes()).decode("ascii")
+    joints=np.stack([base_joints]+[q-base_joints for q in variants]).astype("<f4")
+    assert joints.shape==(21,len(labels),3) and np.isfinite(joints).all()
+    for side in ("L","R"):
+        for stem in ("upperarm01","lowerarm01","wrist","upperleg01","lowerleg01","foot"):
+            assert stem+"."+side in labels, "Missing animation joint: "+stem+"."+side
+    print("Anny native exercise rig:",len(labels),"joints; minimum retained weight",float(retained.min()))
+    return {"version":1,"vertices":len(i),"labels":labels,"parents":parents,
+            "indices":encode(i.astype("<u2")),"weights":encode(w.astype("<f4")),
+            "jointMorphs":encode(joints),"minimumRetainedWeight":float(retained.min())}
 def normals(v):
     n=np.zeros_like(v)
     f=np.cross(v[faces[:,1]]-v[faces[:,0]],v[faces[:,2]]-v[faces[:,0]])
@@ -142,11 +173,13 @@ def export(gender,path):
     variants += [extended,sample(gender,0.)]
     # Keep the original garment classification, then apply the rig displacement
     # after fabric smoothing. Heavy endpoint uses a smaller angle for clearance.
-    posed_base=sample(gender,arm_angle=12.)
-    posed=[sample(gender,changes=changes,arm_angle=12. if i not in (4,6) else 8.) for i,changes in enumerate(local)]
+    posed_base,base_joints=sample(gender,arm_angle=12.,return_joints=True)
+    posed_pairs=[sample(gender,changes=changes,arm_angle=12. if i not in (4,6) else 8.,return_joints=True) for i,changes in enumerate(local)]
     # Native arm articulation is evaluated separately from the volume
     # extrapolation. Leave extra clearance for the new heavy endpoint.
-    posed += [sample(gender,1.,heavy,arm_angle=2.5),sample(gender,0.,arm_angle=13.)]
+    posed_pairs += [sample(gender,1.,heavy,arm_angle=2.5,return_joints=True),sample(gender,0.,arm_angle=13.,return_joints=True)]
+    posed=[v for v,j in posed_pairs]
+    rig=exercise_rig(base_joints,[j for v,j in posed_pairs])
     offsets=np.stack([posed_base-base]+[p-q for p,q in zip(posed,variants)])
     offsets[19]=posed[18]-native_endpoint
     assert offsets.shape==(21,len(base),3) and np.isfinite(offsets).all()
@@ -194,7 +227,7 @@ def export(gender,path):
         assert len(ix)>0 and faces.max()<65536
         d["materials"].append({"name":name,"doubleSided":True,"pbrMetallicRoughness":{"baseColorFactor":color,"roughnessFactor":.9,"metallicFactor":0}})
         primitives.append({"attributes":{"POSITION":pos,"NORMAL":nor},"indices":acc(ix,"SCALAR",5123,34963),"material":i,"targets":targets})
-    d["meshes"]=[{"name":"Anny","primitives":primitives,"weights":[0.]*20,"extras":{"targetNames":names}}]
+    d["meshes"]=[{"name":"Anny","primitives":primitives,"weights":[0.]*20,"extras":{"targetNames":names,"exerciseRig":rig}}]
     d["nodes"]=[{"name":"Anny","mesh":0}]
     while len(b)%4:b.append(0)
     d["buffers"][0]["byteLength"]=len(b)
