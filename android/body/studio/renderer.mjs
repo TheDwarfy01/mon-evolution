@@ -21,6 +21,7 @@ import {ANNY_ANCHORS,annyWeights,visualIndex,annyFile,isAnnyFile} from './anny-i
 import {REGIONS} from './measurement-morph.mjs';
 import {initialView,boundedView,pinchView,gestureDirection,needsRecenter} from './studio-zoom.mjs';
 import {mountExercisePanel} from './exercise-panel.mjs';
+import {createAnnyExerciseRig} from './anny-exercise-rig.mjs';
 
 (()=>{
 'use strict';
@@ -69,7 +70,11 @@ const btn=document.createElement('button');btn.type='button';btn.textContent='In
 const note=document.createElement('span');note.setAttribute('role','status');
 note.textContent='Module distinct de l’APK · textures, vêtements, cheveux et animation';
 panel.append(btn,note);stage.before(panel);
-queueMicrotask(()=>mountExercisePanel({section,anchor:panel,getProfile:profileInfo}));
+queueMicrotask(()=>mountExercisePanel({section,anchor:panel,getProfile:profileInfo,
+ animationReady:()=>active&&!!annyExerciseRig&&bodyKind.startsWith('anny-')&&String(profileInfo()?.id)===String(profileId),
+ onPose:(id,phase,view)=>{if(id==='idle'){stopSportRendering();return;}sportPose={id,phase,view,profile:profileId};},
+ onStop:stopSportRendering,showModel:()=>stage.scrollIntoView({block:'center',behavior:'smooth'})}));
+const exerciseStyle=document.createElement('style');exerciseStyle.textContent='#bm-model.bm-anny-exercise .bm-studio-landmarks,#bm-model.bm-anny-exercise .bm-point,#bm-model.bm-anny-exercise .bm-measure-lines,#bm-model.bm-anny-exercise .bm-studio-density{display:none!important}';document.head.append(exerciseStyle);
 const controls=document.createElement('div');controls.className='bm-studio-controls';
 function selectOption(label,options){
  const field=document.createElement('label');
@@ -180,6 +185,13 @@ let lastY=0,yaw=0,raf=0,profileId='',lastProfileCheck=0;
 let cameraView=initialView();const pointers=new Map();let touchGesture=null;
 let studioBounds=null,studioMarkers=null,markerProfile=null,studioBones=[];
 let bodyKind='',annyMesh=null,annyCurrent=null;
+let annyExerciseRig=null,sportPose=null,sportCamera=null;
+function stopSportRendering(){
+ sportPose=null;
+ if(annyExerciseRig)annyExerciseRig.restore();
+ if(sportCamera&&camera){camera.position.copy(sportCamera.position);camera.quaternion.copy(sportCamera.quaternion);sportCamera=null;}
+ stage.classList.remove('bm-anny-exercise');
+}
 const visualDrafts=new Map();
 const basePositions=new WeakMap();
 const loaded=new Map(),pending=new Map(),clothing=new Map(),hairObjects=new Map();
@@ -530,7 +542,19 @@ function renderOnce(){
  if(canvas.width!==Math.floor(w*renderer.getPixelRatio())||
     canvas.height!==Math.floor(h*renderer.getPixelRatio()))
      renderer.setSize(w,h,false);
- const ratio=w/h;cameraView=boundedView(cameraView.zoom,cameraView.x,cameraView.y,ratio);
+ const ratio=w/h;
+ if(sportPose&&annyExerciseRig&&String(profileInfo()?.id)===String(sportPose.profile)){
+  try{
+   if(!sportCamera)sportCamera={position:camera.position.clone(),quaternion:camera.quaternion.clone()};
+   const pose=annyExerciseRig.apply(sportPose.id,sportPose.phase,sportPose.view==='side'?1.40:.55);
+   stage.classList.add('bm-anny-exercise');
+   const center=new THREE.Box3().setFromPoints(pose.points).getCenter(new THREE.Vector3());
+   camera.position.copy(center).add(new THREE.Vector3(0,pose.floor?.45:.14,4.5));camera.lookAt(center);camera.updateMatrixWorld(true);
+   const margin=.32,half=Math.max(pose.floor?.85:1.04,...pose.points.map(p=>{p.applyMatrix4(camera.matrixWorldInverse);return Math.max(Math.abs(p.y)+margin,(Math.abs(p.x)+margin)/Math.max(.15,ratio));}));
+   camera.left=-half*ratio;camera.right=half*ratio;camera.top=half;camera.bottom=-half;camera.updateProjectionMatrix();renderer.render(scene,camera);return;
+  }catch(e){stopSportRendering();annyExerciseRig=null;note.textContent='Animation du mannequin indisponible : '+String(e.message||e);}
+ }else if(sportCamera)stopSportRendering();
+ cameraView=boundedView(cameraView.zoom,cameraView.x,cameraView.y,ratio);
  const colorMode=stage.classList.contains('bm-color-mode');
  // Shift the figure left at normal zoom so the color panel does not cover it.
  const half=1.2/cameraView.zoom*(colorMode&&cameraView.zoom<=1.001?1.15:1);
@@ -566,6 +590,7 @@ function annyAnchor(region,turn){
 function attachAnny(gltf,p){
  const key='anny-'+p.sex;
  if(bodyKind!==key){
+  stopSportRendering();annyExerciseRig=null;
   if(body)figure.remove(body);
   if(mixer)mixer.stopAllAction();mixer=null;
   body=gltf.scene;figure.add(body);bodyKind=key;
@@ -585,6 +610,8 @@ function attachAnny(gltf,p){
    m.frustumCulled=false;
   }});
   if(!annyMesh)throw Error('Maillage Anny absent');
+  try{annyExerciseRig=createAnnyExerciseRig(body,figure,gltf.parser.json.meshes[0].extras.exerciseRig);}
+  catch(e){console.error('Articulation Anny:',e);annyExerciseRig=null;}
  }
  studioBounds={minY:0,height:1.75};studioBones=[];
 }
@@ -702,6 +729,7 @@ async function startPreview(){
   const now=profileInfo();if(!now||now.id!==p.id||now.sex!==p.sex||now.child!==p.child)throw Error('Profil changé pendant le chargement');
   if(adult){attachAnny(gltf,p);}else{
   if(bodyKind!=='studio'){
+   stopSportRendering();annyExerciseRig=null;
    if(body)figure.remove(body);if(mixer)mixer.stopAllAction();
    body=null;annyMesh=null;annyCurrent=null;studioBounds=null;bodyKind='studio';
   }
@@ -737,6 +765,7 @@ async function startPreview(){
  }finally{setLoading(false);busy=false;btn.disabled=false;}
 }
 function stopPreview(manual=false){
+ stopSportRendering();
  if(manual){
   const current=profileInfo();
   if(current)rememberVisibility(current.id,false);
