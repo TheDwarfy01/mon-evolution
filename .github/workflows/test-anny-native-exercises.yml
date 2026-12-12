@@ -1,0 +1,47 @@
+name: Valider les exercices sur le mannequin Anny
+on:
+  push:
+    branches: ['fix/anny-exercices-mannequin']
+    paths:
+      - '.github/workflows/test-anny-native-exercises.yml'
+      - 'android/anny-prototype/**'
+      - 'android/body/studio/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: anny-exercise-geometry-validation
+  cancel-in-progress: true
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Three.js and check JavaScript
+        run: |
+          npm install --prefix android/body/studio --no-audit --no-fund
+          node --check android/body/studio/renderer.mjs
+          node --check android/body/studio/anny-exercise-rig.mjs
+          node --check android/body/studio/exercise-panel.mjs
+          node --test android/body/studio/exercise-poses.test.mjs android/body/studio/exercise-panel.test.mjs android/body/studio/anny-exercise-rig.test.mjs
+          android/body/studio/node_modules/.bin/esbuild android/body/studio/renderer.mjs --bundle --format=iife --target=chrome112 --outfile=/tmp/anny-studio-test.js
+      - name: Generate the actual Anny models from the verified local package
+        run: |
+          set -euo pipefail
+          archive=android/third_party/anny/anny-0.6.2.tar.gz
+          echo "270ef9ce790a940199f79b66556a11f9b90793e4bbe7ce8242f31442cde4c9ea  $archive" | sha256sum -c -
+          python3 -m venv /tmp/anny-venv
+          source /tmp/anny-venv/bin/activate
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "$archive"
+          export ANNY_CACHE_DIR=/tmp/anny-cache
+          assets="$RUNNER_TEMP/anny-exercise-assets"
+          python -m py_compile android/anny-prototype/bake_anny.py
+          python android/anny-prototype/bake_anny.py "$assets"
+          python android/anny-prototype/refine_anny_v160.py "$assets"
+          echo "ANNY_EXERCISE_ASSETS=$assets" >> "$GITHUB_ENV"
+      - name: Check both adult meshes for all exercises and three morphologies
+        run: node --test android/body/studio/anny-exercise-rig.test.mjs
