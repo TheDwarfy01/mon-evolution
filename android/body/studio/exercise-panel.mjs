@@ -1,7 +1,6 @@
 import {EXERCISES,exerciseById,exercisePose,formatSeconds,makeRoutine} from './exercise-poses.mjs';
 
-// Independent lightweight robot: does not modify the Anny mesh, measurements or weight history.
-// Coordinates are 3D; the canvas projects them in two selectable views.
+// Pure pose diagnostic retained for numerical tests only. Never rendered in the app.
 const add=(a,b)=>a.map((v,i)=>v+b[i]);
 const norm=(v,len)=>{const n=Math.hypot(...v)||1;return v.map(x=>x*len/n);};
 const pitch=(v,a)=>[v[0],v[1]*Math.cos(a)-v[2]*Math.sin(a),v[1]*Math.sin(a)+v[2]*Math.cos(a)];
@@ -30,7 +29,7 @@ export function activityPlan(minutes,level){
  // Beginner uses gentle, low-impact movements and an explicit rest between steps.
  return makeRoutine(minutes,level==='intermediate'?'intermediate':'beginner',false);
 }
-export function mountExercisePanel({section,anchor,getProfile}){
+export function mountExercisePanel({section,anchor,getProfile,animationReady,onPose,onStop,showModel}){
  const doc=anchor.ownerDocument;
  const el=(tag,txt)=>{const n=doc.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
  const panel=el('details');panel.id='me-exercise-panel';panel.hidden=true;
@@ -52,18 +51,20 @@ export function mountExercisePanel({section,anchor,getProfile}){
  const opts=grid(),movement=choose(opts,'Exercice',[]),view=choose(opts,'Vue',[['front','Trois-quarts'],['side','Profil']]);
  const groupNames={cardio:'Cardio',strength:'Renforcement',mobility:'Mobilité'};
  for(const [g,label] of Object.entries(groupNames)){const opt=el('optgroup');opt.label=label;for(const e of EXERCISES.filter(e=>e.group===g)){const o=el('option',e.label);o.value=e.id;opt.append(o);}movement.append(opt);}
- const canvas=el('canvas');canvas.width=360;canvas.height=280;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Robot animé : démonstration indicative du mouvement');panel.append(canvas);
- const ctx=canvas.getContext('2d');const clock=el('div');clock.className='me-sport-clock';panel.append(clock);
+ const modelStatus=el('small');modelStatus.setAttribute('role','status');panel.append(modelStatus);
+ const clock=el('div');clock.className='me-sport-clock';panel.append(clock);
  const tip=el('small');panel.append(tip);
  const controls=grid();
  const state={id:'walk',phase:0,elapsed:0,reps:0,playing:false,rest:0,plan:[],step:0,total:0,profileId:null,finished:false,resting:false};
  let raf=0,last=null,lastUi=0;
  const eligible=()=>{const p=getProfile();return p&&!p.child&&p.id?String(p.id):null;};
  const visible=()=>!doc.hidden&&!section.hidden&&panel.open&&!panel.hidden&&panel.getClientRects().length>0;
- const play=button(controls,'Démarrer',()=>{if(!visible()||!eligible())return;if(state.finished)reset();state.playing=!state.playing;last=null;update();if(state.playing)schedule();});
+ const play=button(controls,'Démarrer',()=>{if(!visible()||!eligible()||!animationReady())return;if(state.finished)reset();state.playing=!state.playing;last=null;update();if(state.playing){draw();showModel?.();schedule();}});
+ button(controls,'Voir le mannequin',()=>showModel?.());
+ button(controls,'Arrêter',()=>{reset();onStop?.();update();});
  button(controls,'+1 répétition',()=>{if(!state.resting){state.reps++;update();}});
  button(controls,'−1 répétition',()=>{state.reps=Math.max(0,state.reps-1);update();});
- button(controls,'Repos 30 s',()=>{if(!visible()||!eligible())return;state.rest=30;state.resting=true;state.playing=true;last=null;update();schedule();});
+ button(controls,'Repos 30 s',()=>{if(!visible()||!eligible()||!animationReady())return;state.rest=30;state.resting=true;state.playing=true;last=null;update();schedule();});
  const config=grid(),duration=choose(config,'Séance progressive',[['5','5 minutes'],['10','10 minutes'],['15','15 minutes']]),level=choose(config,'Niveau',[['beginner','Doux · sans saut'],['intermediate','Intermédiaire']]);
  const planActions=grid();
  button(planActions,'Préparer ma séance',()=>{reset();state.plan=activityPlan(+duration.value,level.value);setMove(state.plan[0].id);update();});
@@ -87,41 +88,32 @@ export function mountExercisePanel({section,anchor,getProfile}){
   const item=exerciseById(state.id),step=state.plan[state.step];
   clock.textContent=state.finished?'Séance terminée':(state.resting?'Repos '+formatSeconds(Math.ceil(state.rest)):formatSeconds(state.elapsed))+' · '+state.reps+' rép.';
   tip.textContent=(step?'Exercice '+(state.step+1)+'/'+state.plan.length+' · '+formatSeconds(step.seconds)+' · ':'')+(item?.tip||'');
-  play.textContent=state.playing?'Pause':state.resting?'Reprendre le repos':'Démarrer';
+  play.textContent=state.playing?'Ⅱ Pause':state.elapsed>0||state.resting?'▶ Reprendre':'▶ Démarrer';
+  play.disabled=!animationReady();modelStatus.textContent=animationReady()?'Le mannequin de tes mensurations réalise l’exercice ci-dessous.':'Affiche le mannequin 3D pour lancer les exercices. Aucun robot de remplacement.';
   next.disabled=!state.plan.length||state.finished;
   const list=records();
   history.textContent=list.length?'Séances terminées sur cet appareil : '+list.length+' · dernière '+formatSeconds(list[0].seconds):'Historique local : aucune séance terminée.';
  }
  function draw(){
-  if(!ctx)return;
-  const {j,segments}=robotFrame(state.id,state.phase);
-  const a=view.value==='side'?1.40:.55,c=Math.cos(a),s=Math.sin(a);
-  const p={};for(const [k,v] of Object.entries(j))p[k]=[180+(v[0]*c+v[2]*s)*105,255-v[1]*105+(v[0]*s-v[2]*c)*11,v[0]*s-v[2]*c];
-  ctx.fillStyle='#102e41';ctx.fillRect(0,0,360,280);
-  ctx.strokeStyle='#527486';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(24,255);ctx.lineTo(336,255);ctx.stroke();
-  const colors={torso:'#68cfc6',neck:'#a8dce2',joint:'#83a9bf',arm:'#9bcfe0',leg:'#70adc6',foot:'#d6e5ec'};
-  const widths={torso:29,neck:15,joint:13,arm:15,leg:19,foot:12};
-  const ordered=[...segments].sort((a,b)=>(p[a[0]][2]+p[a[1]][2])-(p[b[0]][2]+p[b[1]][2]));
-  ctx.lineCap='round';for(const [from,to,kind] of ordered){ctx.strokeStyle=colors[kind];ctx.lineWidth=widths[kind];ctx.beginPath();ctx.moveTo(...p[from].slice(0,2));ctx.lineTo(...p[to].slice(0,2));ctx.stroke();}
-  for(const [k,v] of Object.entries(p))if(/elbow|knee|shoulder|ankle/.test(k)){ctx.fillStyle='#274b60';ctx.beginPath();ctx.arc(v[0],v[1],5,0,Math.PI*2);ctx.fill();}
-  const h=p.head;ctx.fillStyle='#d3e6ee';ctx.beginPath();ctx.arc(h[0],h[1],16,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#274b60';ctx.fillRect(h[0]-8,h[1]-3,16,6);
+  if(!visible()||!animationReady())return;
+  try{onPose(state.resting?'idle':state.id,state.phase,view.value);}
+  catch(e){pause();onStop?.();modelStatus.textContent='Animation indisponible : '+String(e.message||e);}
  }
  function tick(t){
   raf=0;
-  if(!visible()||eligible()!==state.profileId||!state.playing){pause();return;}
+  if(!visible()||eligible()!==state.profileId||!state.playing||!animationReady()){pause();onStop?.();return;}
   const dt=last===null?0:Math.min(.25,Math.max(0,(t-last)/1000));last=t;
   if(state.resting){state.rest=Math.max(0,state.rest-dt);if(state.rest===0)state.resting=false;}
   else{const item=exerciseById(state.id);state.elapsed+=dt;state.total+=dt;state.phase=(state.phase+dt/(item?.seconds||3))%1;const step=state.plan[state.step];if(step&&state.elapsed>=step.seconds)advance(true);}
   draw();if(t-lastUi>=200){lastUi=t;update();}if(state.playing)schedule();else update();
  }
  function schedule(){if(!raf&&state.playing)raf=requestAnimationFrame(tick);}
- function refreshProfile(){const id=eligible();if(id!==state.profileId){reset();state.profileId=id;panel.open=false;update();}panel.hidden=!id;if(!visible()&&state.playing)pause();}
+ function refreshProfile(){const id=eligible();if(id!==state.profileId){reset();onStop?.();state.profileId=id;panel.open=false;update();}panel.hidden=!id;if(!visible()){if(state.playing)pause();onStop?.();}else if(!animationReady()){if(state.playing)pause();onStop?.();}update();}
  movement.addEventListener('change',()=>{reset();setMove(movement.value);update();draw();});
  view.addEventListener('change',draw);
- panel.addEventListener('toggle',()=>{if(!panel.open)pause();else{refreshProfile();draw();update();}});
- doc.addEventListener('visibilitychange',()=>{if(doc.hidden)pause();});
- window.addEventListener('pagehide',pause);
+ panel.addEventListener('toggle',()=>{if(!panel.open){pause();onStop?.();}else{refreshProfile();draw();update();}});
+ doc.addEventListener('visibilitychange',()=>{if(doc.hidden){pause();onStop?.();}});
+ window.addEventListener('pagehide',()=>{pause();onStop?.();});
  setInterval(refreshProfile,750);refreshProfile();draw();update();
  return panel;
 }
