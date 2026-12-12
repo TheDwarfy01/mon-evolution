@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import * as THREE from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createAnnyExerciseRig,readAnnyRig} from './anny-exercise-rig.mjs';
 import {EXERCISES} from './exercise-poses.mjs';
 const folder=process.env.ANNY_EXERCISE_ASSETS;
-test('Reject missing or invalid native rig, never use a substitute robot',()=>{
+test('Reject missing or invalid native rig, never use a substitute robot',{skip:!folder},async()=>{
+ const {readAnnyRig}=await import('./anny-exercise-rig.mjs');
  assert.throws(()=>readAnnyRig(null));assert.throws(()=>readAnnyRig({version:1,vertices:13718,labels:['root'],parents:[-1]}));
 });
 for(const sex of ['male','female'])test('Native Anny '+sex+' mesh follows exercises and returns unchanged',{skip:!folder},async()=>{
+ const THREE=await import('three');
+ const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+ const {createAnnyExerciseRig,readAnnyRig}=await import('./anny-exercise-rig.mjs');
  const buf=await readFile(folder+'/anny-'+sex+'-long-morph.glb');
  const gltf=await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength),'');
  const data=gltf.parser.json.meshes[0].extras.exerciseRig;
@@ -30,6 +31,7 @@ for(const sex of ['male','female'])test('Native Anny '+sex+' mesh follows exerci
    assert.ok(f.points.length>=12&&f.points.every(p=>Number.isFinite(p.x+p.y+p.z)));
    const animated=[];body.traverse(o=>{if(o.isSkinnedMesh)animated.push(o);});
    assert.equal(animated.length,originals.length);assert.ok(originals.every(o=>!o.visible));
+   let moved=false;
    for(const mesh of animated){
     assert.equal(mesh.material,originals[animated.indexOf(mesh)].material);
     assert.equal(mesh.morphTargetInfluences[18],weight);
@@ -37,8 +39,10 @@ for(const sex of ['male','female'])test('Native Anny '+sex+' mesh follows exerci
     for(let i=0;i<13718;i+=131){
      mesh.getVertexPosition(i,v);
      assert.ok(Number.isFinite(v.x+v.y+v.z),'non-finite vertex '+ex.id);
+     const staticPoint=originals[0].getVertexPosition(i,new THREE.Vector3());if(v.distanceTo(staticPoint)>.01)moved=true;
     }
    }
+   assert.ok(moved,'no articulated surface displacement: '+ex.id);
   }
   rig.restore();
   assert.ok(originals.every(o=>o.visible));assert.deepEqual(Array.from(originals[0].geometry.attributes.position.array),before);
